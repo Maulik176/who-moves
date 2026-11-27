@@ -46,15 +46,17 @@ Needs Node 18+, git, npm. Docker for the network-isolated CI gate.
 
 ```bash
 git clone <this repo> who-moves && cd who-moves
-node skills/flagsmith-who-moves/scripts/who-moves.mjs replay --config examples/editor-app/who-moves.json --base example-base --head example-head --format text
+node skills/flagsmith-who-moves/scripts/who-moves.mjs replay --config examples/editor-app/who-moves.json \
+  --base example-base --head example-head --snapshot-ref example-head --format text
 ```
+(`--snapshot-ref` replays the staging snapshot as committed at the upgrade PR, before the later correction.)
 Expected: `editor_beta changed for 2 of 4 synthetic customers. school-only and waitlist-only went from OFF to ON.` with `both` and `neither` unchanged.
 
-The CI gate (prepare with network, then check with `--network none`):
+The CI gate checks out the head commit into a temporary worktree, installs both SDKs (network), then checks with `--network none`:
 ```bash
 npm run ci                                            # main: PASSED (decisions recorded, staging rule corrected)
+WHO_MOVES_HEAD=example-head npm run ci                # the raw upgrade PR, before any review: FAILED (2 unreviewed)
 WHO_MOVES_HEAD=demo/reintroduce npm run ci            # the rejected behaviour reintroduced: FAILED, names waitlist-only
-WHO_MOVES_HEAD=example-head npm run ci                # the raw upgrade PR, before any review: FAILED
 npm test                                              # 13 tests: generic rules, value-only change, A4 incomplete cases, A5 isolation
 ```
 

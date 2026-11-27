@@ -241,7 +241,16 @@ function replayCore(cfg, opts) {
   const base = opts.base || process.env.WHO_MOVES_BASE;
   const head = opts.head || process.env.WHO_MOVES_HEAD;
   const versions = versionsFor(cfg, base, head);
-  const snapFile = opts.snapshot ? path.resolve(opts.snapshot) : cfg.snapshot;
+  let snapFile = opts.snapshot ? path.resolve(opts.snapshot) : cfg.snapshot;
+  if (opts['snapshot-ref']) {
+    // The committed snapshot as it was at a given ref (e.g. the PR head), not the working tree.
+    const prefix = git(['rev-parse', '--show-prefix'], cfg.dir).trim();
+    const rel = path.posix.join(prefix, path.relative(cfg.dir, cfg.snapshot).split(path.sep).join('/'));
+    const text = git(['show', `${opts['snapshot-ref']}:${rel}`], cfg.dir);
+    fs.mkdirSync(cfg.work, { recursive: true });
+    snapFile = path.join(cfg.work, 'snapshot-at-ref.json');
+    fs.writeFileSync(snapFile, text);
+  }
   if (!cfg.flags.length) throw new Inconclusive('no flags selected: set "flags" in the config');
   const snapshot = loadSnapshot(snapFile, cfg.flags);
   const fixtures = loadFixtures(cfg.fixtures);
@@ -262,7 +271,7 @@ function replayCore(cfg, opts) {
   const report = {
     tool: 'who-moves',
     created_at: new Date().toISOString(),
-    mode: opts.snapshot ? 'snapshot (--snapshot)' : 'snapshot (config)',
+    mode: opts.snapshot ? 'snapshot (--snapshot)' : opts['snapshot-ref'] ? `snapshot (committed at ${opts['snapshot-ref']})` : 'snapshot (config)',
     sdk: { package: versions.before.package, before: versions.before.version, after: versions.after.version, changed: versions.changed },
     refs: { base: versions.before.ref, base_commit: versions.before.commit, head: versions.after.ref, head_commit: versions.after.commit, lockfile: versions.lockfile },
     snapshot: { file: path.relative(cfg.dir, snapFile), sha256: snapshot.sha256 },
