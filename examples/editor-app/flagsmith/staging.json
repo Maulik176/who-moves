@@ -43,17 +43,6 @@
                   }
                 ],
                 "rules": []
-              },
-              {
-                "type": "ALL",
-                "conditions": [
-                  {
-                    "operator": "EQUAL",
-                    "property_": "joined_waitlist",
-                    "value": "yes"
-                  }
-                ],
-                "rules": []
               }
             ]
           }

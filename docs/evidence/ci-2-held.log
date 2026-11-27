@@ -1,0 +1,10 @@
+who-moves CI · config examples/editor-app/who-moves.json · base example-base (3b6d7055d54a) · head HEAD (b0233c2ceb28)
+prepared .who-moves/sdk/flagsmith-nodejs@8.1.0/node_modules/flagsmith-nodejs, .who-moves/sdk/flagsmith-nodejs@8.1.1/node_modules/flagsmith-nodejs
+Who Moves? check · flagsmith-nodejs 8.1.0 -> 8.1.1 · snapshot d233a53e7451 · 4 fixtures
+  ok   school-only      editor_beta    OFF ("offline-value") -> ON ("segment_override")  (accepted)
+  FAIL waitlist-only    editor_beta    OFF ("offline-value") -> ON ("segment_override")  is ON ("segment_override"), reviewer expects OFF (held)
+  ok   both             editor_beta    ON ("segment_override") -> ON ("segment_override")  (control)
+  ok   neither          editor_beta    OFF ("offline-value") -> OFF ("offline-value")  (control)
+RESULT: review required: waitlist-only/editor_beta is ON ("segment_override"), reviewer expects OFF (held)
+replay: node skills/flagsmith-who-moves/scripts/who-moves.mjs check --config examples/editor-app/who-moves.json --base 3b6d7055d54a --head b0233c2ceb28
+CI: FAILED (review required)
