@@ -1,6 +1,23 @@
 [
-  { "id": "school-only", "traits": { "plan": "education", "joined_waitlist": "no" } },
-  { "id": "waitlist-only", "traits": { "plan": "free", "joined_waitlist": "yes" } },
-  { "id": "both", "traits": { "plan": "education", "joined_waitlist": "yes" } },
-  { "id": "neither", "traits": { "plan": "free", "joined_waitlist": "no" } }
+  {
+    "id": "school-only",
+    "traits": {
+      "plan": "education",
+      "joined_waitlist": "no"
+    }
+  },
+  {
+    "id": "both",
+    "traits": {
+      "plan": "education",
+      "joined_waitlist": "yes"
+    }
+  },
+  {
+    "id": "neither",
+    "traits": {
+      "plan": "free",
+      "joined_waitlist": "no"
+    }
+  }
 ]
