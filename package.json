@@ -1,0 +1,11 @@
+{
+  "name": "who-moves",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Agent Skill: which customers does a Flagsmith SDK upgrade move, and is that intended?",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "ci": "./ci/check.sh examples/editor-app/who-moves.json"
+  }
+}

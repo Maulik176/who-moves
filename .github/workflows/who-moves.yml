@@ -1,0 +1,25 @@
+name: who-moves
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  sdk-targeting:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # prepare (network) + offline check in a --network none container
+      - name: Who Moves? check (editor-app)
+        run: ./ci/check.sh examples/editor-app/who-moves.json
+        env:
+          WHO_MOVES_BASE: ${{ github.event.pull_request.base.sha || 'example-base' }}
+          WHO_MOVES_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+      # the tool's own tests, also with no network
+      - name: Test suite (offline)
+        run: docker run --rm --network none --env-file /dev/null -v "$PWD:/repo" -w /repo who-moves-ci:1 node --test test/*.test.mjs

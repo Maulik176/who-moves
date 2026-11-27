@@ -1,0 +1,188 @@
+// Who Moves? test suite. Runs offline once `prepare` has installed the two SDK versions
+// (CI: ./ci/check.sh, or `node skills/flagsmith-who-moves/scripts/who-moves.mjs prepare ...`).
+//   node --test test/
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync, execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const TOOL = path.join(ROOT, 'skills/flagsmith-who-moves/scripts/who-moves.mjs');
+const EVAL = path.join(ROOT, 'skills/flagsmith-who-moves/scripts/evaluate.cjs');
+const SDK_CACHE = path.join(ROOT, 'examples/editor-app/.who-moves/sdk');
+const lockAt = (ref) => execFileSync('git', ['show', `${ref}:examples/editor-app/package-lock.json`], { cwd: ROOT, encoding: 'utf8' });
+const LOCK_810 = lockAt('example-base');
+const LOCK_811 = lockAt('example-head');
+
+const fstate = (name, id, enabled, value) => ({
+  multivariate_feature_state_values: [], feature_state_value: value, id, featurestate_uuid: `00000000-0000-4000-8000-00000000000${id}`,
+  feature: { name, type: 'STANDARD', id }, feature_segment: null, enabled,
+});
+const cond = (property_, value) => ({ operator: 'EQUAL', property_, value });
+function documentWith({ flags, segments, orgName = 'Test Org', identityOverrides = [] }) {
+  return {
+    api_key: 'synthetic', id: 1, segment_overrides: [], identity_overrides: identityOverrides,
+    project: { name: 'Test project', id: 1, hide_disabled_flags: false, organisation: { feature_analytics: false, name: orgName, id: 1, persist_trait_data: true, stop_serving_flags: false }, segments },
+    feature_states: flags,
+  };
+}
+const nested = (a, b) => [{ type: 'ANY', conditions: [], rules: [{ type: 'ALL', conditions: [a], rules: [] }, { type: 'ALL', conditions: [b], rules: [] }] }];
+const flat = (a, b) => [{ type: 'ANY', conditions: [a, b], rules: [] }];
+const segment = (name, id, rules, overrides) => ({ name, id, rules, feature_states: overrides });
+
+function makeApp({ doc, fixtures, flags, lockBase = LOCK_810, lockHead = LOCK_811, snapshotText }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'who-moves-test-'));
+  const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'ignore' });
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.email', 'test@example.com');
+  git('config', 'user.name', 'test');
+  fs.writeFileSync(path.join(dir, 'package-lock.json'), lockBase);
+  git('add', '-A'); git('commit', '-q', '-m', 'base'); git('tag', 'base');
+  fs.writeFileSync(path.join(dir, 'package-lock.json'), lockHead);
+  git('add', '-A'); git('commit', '-q', '--allow-empty', '-m', 'head'); git('tag', 'head');
+  fs.mkdirSync(path.join(dir, 'who-moves'));
+  fs.writeFileSync(path.join(dir, 'snapshot.json'), snapshotText ?? JSON.stringify(doc));
+  fs.writeFileSync(path.join(dir, 'who-moves/fixtures.json'), JSON.stringify(fixtures));
+  fs.writeFileSync(path.join(dir, 'who-moves.json'), JSON.stringify({ lockfile: 'package-lock.json', snapshot: 'snapshot.json', fixtures: 'who-moves/fixtures.json', flags }));
+  fs.mkdirSync(path.join(dir, '.who-moves'));
+  fs.cpSync(SDK_CACHE, path.join(dir, '.who-moves/sdk'), { recursive: true });
+  return dir;
+}
+
+function run(dir, cmd, extra = []) {
+  const r = spawnSync(process.execPath, [TOOL, cmd, '--config', path.join(dir, 'who-moves.json'), '--base', 'base', '--head', 'head', '--offline', ...extra], { cwd: dir, encoding: 'utf8' });
+  let json = null;
+  try { json = JSON.parse(r.stdout); } catch { /* text output */ }
+  return { code: r.status, json, out: r.stdout };
+}
+
+const FOUR = [
+  { id: 'school-only', traits: { plan: 'education', joined_waitlist: 'no' } },
+  { id: 'waitlist-only', traits: { plan: 'free', joined_waitlist: 'yes' } },
+  { id: 'both', traits: { plan: 'education', joined_waitlist: 'yes' } },
+  { id: 'neither', traits: { plan: 'free', joined_waitlist: 'no' } },
+];
+const canonical = () => documentWith({
+  flags: [fstate('editor_beta', 1, false, 'offline-value')],
+  segments: [segment('regular_segment', 1, nested(cond('plan', 'education'), cond('joined_waitlist', 'yes')), [{ ...fstate('editor_beta', 1, true, 'segment_override'), django_id: 81027 }])],
+});
+
+test('A1: the released upgrade moves exactly school-only and waitlist-only', () => {
+  const dir = makeApp({ doc: canonical(), fixtures: FOUR, flags: ['editor_beta'] });
+  const r = run(dir, 'replay');
+  assert.equal(r.code, 0);
+  assert.equal(r.json.state, 'review_required');
+  assert.deepEqual(r.json.changed.map((c) => c.fixture).sort(), ['school-only', 'waitlist-only']);
+  assert.deepEqual(r.json.unchanged_controls.map((c) => [c.fixture, c.stays]), [['both', 'ON ("segment_override")'], ['neither', 'OFF ("offline-value")']]);
+  assert.match(r.json.summary, /changed for 2 of 4 synthetic customers/);
+});
+
+test('generic path: a different flag, rule and traits, with a no-change control flag', () => {
+  const doc = documentWith({
+    flags: [fstate('pricing_v2', 7, false, null), fstate('dark_checkout', 8, false, null)],
+    segments: [
+      segment('emerging_markets', 4, nested(cond('country', 'IN'), cond('country', 'BR')), [fstate('pricing_v2', 7, true, null)]),
+      segment('flat_control', 5, flat(cond('country', 'IN'), cond('country', 'BR')), [fstate('dark_checkout', 8, true, null)]),
+    ],
+  });
+  const fixtures = [{ id: 'mumbai', traits: { country: 'IN' } }, { id: 'sao-paulo', traits: { country: 'BR' } }, { id: 'berlin', traits: { country: 'DE' } }];
+  const r = run(makeApp({ doc, fixtures, flags: ['pricing_v2', 'dark_checkout'] }), 'replay');
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.json.changed.map((c) => `${c.fixture}/${c.flag}`).sort(), ['mumbai/pricing_v2', 'sao-paulo/pricing_v2']);
+  assert.ok(!r.json.changed.some((c) => c.flag === 'dark_checkout'), 'flat ANY rule is a no-change control');
+  assert.match(r.json.summary, /`dark_checkout`: no differences observed across these 3 fixtures/);
+});
+
+test('value-only change: enabled stays on, the served value moves', () => {
+  const doc = documentWith({
+    flags: [fstate('checkout_theme', 3, true, 'classic')],
+    segments: [segment('beta_testers', 6, nested(cond('tier', 'gold'), cond('tester', 'yes')), [fstate('checkout_theme', 3, true, 'modern')])],
+  });
+  const fixtures = [{ id: 'gold', traits: { tier: 'gold', tester: 'no' } }, { id: 'plain', traits: { tier: 'silver', tester: 'no' } }];
+  const r = run(makeApp({ doc, fixtures, flags: ['checkout_theme'] }), 'replay');
+  assert.deepEqual(r.json.changed, [{ fixture: 'gold', flag: 'checkout_theme', before: 'ON ("classic")', after: 'ON ("modern")', why: 'TARGETING_MATCH; segment=beta_testers' }]);
+});
+
+test('review loop: unreviewed -> held stays red -> stale review is re-opened', () => {
+  const dir = makeApp({ doc: canonical(), fixtures: FOUR, flags: ['editor_beta'] });
+  assert.equal(run(dir, 'check').code, 2, 'unreviewed change fails');
+  run(dir, 'replay');
+  const decide = (fixture, expect, reason) => spawnSync(process.execPath, [TOOL, 'decide', '--config', path.join(dir, 'who-moves.json'), '--fixture', fixture, '--flag', 'editor_beta', '--expect', expect, '--reason', reason], { encoding: 'utf8' });
+  assert.equal(decide('school-only', 'on', 'allow').status, 0);
+  assert.equal(decide('waitlist-only', 'off', 'hold').status, 0);
+  assert.equal(decide('both', 'on', 'keep').status, 0);
+  assert.equal(decide('neither', 'off', 'keep').status, 0);
+  const held = run(dir, 'check');
+  assert.equal(held.code, 2);
+  assert.deepEqual(held.json.failing.map((f) => [f.fixture, f.status]), [['waitlist-only', 'unmet']]);
+  // A review of a different version pair does not cover this one.
+  const expFile = path.join(dir, 'who-moves/expectations.json');
+  const exp = JSON.parse(fs.readFileSync(expFile, 'utf8'));
+  exp.expectations.find((e) => e.fixture === 'school-only').reviewed_change.before = '8.0.0';
+  fs.writeFileSync(expFile, JSON.stringify(exp));
+  const stale = run(dir, 'check');
+  assert.ok(stale.json.failing.some((f) => f.fixture === 'school-only' && f.status === 'stale_review'));
+});
+
+test('decide refuses to run without a reason or a prior replay', () => {
+  const dir = makeApp({ doc: canonical(), fixtures: FOUR, flags: ['editor_beta'] });
+  const noReplay = spawnSync(process.execPath, [TOOL, 'decide', '--config', path.join(dir, 'who-moves.json'), '--fixture', 'both', '--flag', 'editor_beta', '--expect', 'on', '--reason', 'x'], { encoding: 'utf8' });
+  assert.equal(noReplay.status, 3);
+  run(dir, 'replay');
+  const noReason = spawnSync(process.execPath, [TOOL, 'decide', '--config', path.join(dir, 'who-moves.json'), '--fixture', 'both', '--flag', 'editor_beta', '--expect', 'on'], { encoding: 'utf8' });
+  assert.equal(noReason.status, 1);
+});
+
+test('A4: incomplete evidence is inconclusive (exit 3), never a pass', async (t) => {
+  const cases = {
+    'empty fixtures': { doc: canonical(), fixtures: [], flags: ['editor_beta'], expect: /no fixtures/ },
+    'unreadable document': { snapshotText: '{not json', fixtures: FOUR, flags: ['editor_beta'], expect: /not valid JSON/ },
+    'requested flag missing': { doc: canonical(), fixtures: FOUR, flags: ['editor_betta'], expect: /not in the snapshot: editor_betta/ },
+    'SDK not in lockfile': { doc: canonical(), fixtures: FOUR, flags: ['editor_beta'], lockHead: JSON.stringify({ lockfileVersion: 3, packages: { '': { dependencies: {} } } }), expect: /no Flagsmith Node SDK/ },
+  };
+  for (const [name, c] of Object.entries(cases)) {
+    await t.test(name, () => {
+      const r = run(makeApp(c), 'check');
+      assert.equal(r.code, 3, `${name}: ${r.out}`);
+      assert.equal(r.json.state, 'inconclusive');
+      assert.match(r.json.reason, c.expect);
+    });
+  }
+  await t.test('SDK version not installed offline', () => {
+    const lock = JSON.parse(LOCK_811);
+    lock.packages['node_modules/flagsmith-nodejs'].version = '8.0.2';
+    const r = run(makeApp({ doc: canonical(), fixtures: FOUR, flags: ['editor_beta'], lockHead: JSON.stringify(lock) }), 'check');
+    assert.equal(r.code, 3);
+    assert.match(r.json.reason, /not installed and --offline/);
+  });
+});
+
+test('A5: a private marker in unused capture fields never reaches output or tracked artifacts', () => {
+  const MARKER = 'PRIVATE-MARKER-7f3a91';
+  const doc = canonical();
+  doc.project.organisation.name = MARKER;
+  doc.identity_overrides = [{ identifier: `${MARKER}@example.com`, identity_features: [] }];
+  const dir = makeApp({ doc, fixtures: FOUR, flags: ['editor_beta'] });
+  const outputs = [run(dir, 'replay').out];
+  run(dir, 'replay');
+  spawnSync(process.execPath, [TOOL, 'decide', '--config', path.join(dir, 'who-moves.json'), '--fixture', 'both', '--flag', 'editor_beta', '--expect', 'on', '--reason', 'keep'], { encoding: 'utf8' });
+  outputs.push(run(dir, 'check').out, run(dir, 'check', ['--format', 'text']).out);
+  for (const o of outputs) assert.ok(!o.includes(MARKER), 'marker leaked into command output');
+  assert.ok(!fs.readFileSync(path.join(dir, 'who-moves/expectations.json'), 'utf8').includes(MARKER), 'marker leaked into expectations');
+  assert.ok(!fs.readFileSync(path.join(dir, '.who-moves/last-report.json'), 'utf8').includes(MARKER), 'marker leaked into the evidence report');
+});
+
+test('A5: the evaluator blocks network access and reports the attempt', () => {
+  const fake = fs.mkdtempSync(path.join(os.tmpdir(), 'who-moves-fake-sdk-'));
+  fs.writeFileSync(path.join(fake, 'package.json'), JSON.stringify({ name: 'fake-sdk', version: '0.0.0', main: 'index.js' }));
+  fs.writeFileSync(path.join(fake, 'index.js'), `
+    class LocalFileHandler { constructor(p) { this.p = p; } }
+    class Flagsmith { async getIdentityFlags() { try { await fetch('https://api.flagsmith.com/api/v1/flags/'); } catch (e) {} try { require('node:https').get('https://example.com'); } catch (e) {} return { allFlags: () => [] }; } }
+    module.exports = { Flagsmith, LocalFileHandler };`);
+  const r = spawnSync(process.execPath, [EVAL], { input: JSON.stringify({ sdkEntry: fake, snapshot: '/dev/null', fixtures: [{ id: 'x', traits: {} }], flags: ['f'] }), encoding: 'utf8', env: {} });
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual(out.networkAttempts, ['fetch', 'https.get']);
+});
