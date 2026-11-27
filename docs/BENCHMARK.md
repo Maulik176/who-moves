@@ -1,5 +1,9 @@
 # Token benchmark (Nov 27, 2026)
 
+**Claim this supports:** Both agents completed the release review. In one paired Opus 5.5 run, Who Moves? used 416,646 total tokens versus 854,394 without the skill, about 51% fewer.
+
+**Benchmarked skill:** `skills/flagsmith-who-moves` as of commit `b195a99` (copied into the assisted arm's `.claude/skills/`). Later changes (`--snapshot-ref`, the CI worktree, and the reviewed-coverage check in `7a9d390`) don't change the measured workflow: that run never removed a reviewed fixture or flag, and `SKILL.md` gained one rule line. The arms were not rerun.
+
 **Question:** does the skill change what it costs an agent to finish the release review?
 
 ## Setup

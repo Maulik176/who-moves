@@ -36,41 +36,55 @@ CI (no network, no credentials) ──► passed | review required | inconclusiv
 - **Discovery via git:** versions come from both lockfiles (`git show <ref>:package-lock.json`), including npm aliases and lockfile v1–v3. Supports `flagsmith-nodejs` (≤ 8.x) and `@flagsmith/nodejs` (9.x+).
 - **One capture, two SDKs:** the Flagsmith CLI exports the environment document once; both pinned SDKs evaluate those same bytes through their public offline API (`offlineMode` + `LocalFileHandler`).
 - **Presence before value:** both SDKs return a default `enabled: false` for a flag that doesn't exist, which looks like a real "off". Who Moves? checks `allFlags()` first and reports `MISSING` as inconclusive, never as off.
-- **Humans decide, CI enforces:** `decide` records one reviewer answer per fixture × flag in `who-moves/expectations.json`. There is no "accept all": expectations never come from candidate output. A review covers the SDK pair it saw, so a later bump that moves the same customer asks again.
+- **Humans decide, CI enforces:** `decide` records one reviewer answer per fixture × flag in `who-moves/expectations.json`. There is no "accept all": expectations never come from candidate output. A review covers the SDK pair it saw, so a later bump that moves the same customer asks again. Deleting a reviewed fixture or deselecting a reviewed flag makes the check inconclusive, never green.
 - **Offline by construction:** the evaluator blocks sockets, DNS, `http(s)` and `fetch` and fails as inconclusive if the SDK tries; CI also runs it in `docker --network none` with an empty environment. No Flagsmith credential is ever needed after capture.
 - **Small agent output:** every command returns one JSON object (~1 KB); the full matrix stays in `.who-moves/last-report.json`.
 
-## Try it (clean checkout, no Flagsmith account needed)
+## Try it: replay from the saved synthetic snapshot (clean checkout, no Flagsmith account)
 
-Needs Node 18+, git, npm. Docker for the network-isolated CI gate.
+Needs Node 18+, git and npm (npm downloads the two SDK versions on first run). Docker only for the network-isolated CI gate.
+**The installable skill is [`skills/flagsmith-who-moves/SKILL.md`](skills/flagsmith-who-moves/SKILL.md)** (with its `scripts/` and `references/`).
 
 ```bash
 git clone <this repo> who-moves && cd who-moves
-node skills/flagsmith-who-moves/scripts/who-moves.mjs replay --config examples/editor-app/who-moves.json \
-  --base example-base --head example-head --snapshot-ref example-head --format text
+node skills/flagsmith-who-moves/scripts/who-moves.mjs replay --config examples/editor-app/who-moves.json --base example-base --head example-head --snapshot-ref example-head --format text
 ```
-(`--snapshot-ref` replays the staging snapshot as committed at the upgrade PR, before the later correction.)
-Expected: `editor_beta changed for 2 of 4 synthetic customers. school-only and waitlist-only went from OFF to ON.` with `both` and `neither` unchanged.
+`--snapshot-ref example-head` replays the synthetic staging snapshot **as committed in the upgrade PR** (`examples/editor-app/flagsmith/staging.json`), before the later correction. Expected output (verified from a fresh clone with an empty environment, exit 0):
+```
+Who Moves? flagsmith-nodejs 8.1.0 -> 8.1.1 · example-base(3b6d7055d54a) -> example-head(77abe840497b)
+snapshot .who-moves/snapshot-at-ref.json sha256:d233a53e7451 · 4 fixtures · flags: editor_beta
+  MOVED     school-only      editor_beta    OFF ("offline-value") -> ON ("segment_override")
+  MOVED     waitlist-only    editor_beta    OFF ("offline-value") -> ON ("segment_override")
+  unchanged both             editor_beta    ON ("segment_override")
+  unchanged neither          editor_beta    OFF ("offline-value")
+`editor_beta` changed for 2 of 4 synthetic customers. school-only and waitlist-only went from OFF ("offline-value") to ON ("segment_override"). Awaiting release-owner decision.
+```
 
-The CI gate checks out the head commit into a temporary worktree, installs both SDKs (network), then checks with `--network none`:
+### The release decision, enforced by CI (local CI)
+`ci/check.sh` checks out the head commit into a temporary worktree, installs both SDKs (network), then runs `check --offline` in `docker run --network none --env-file /dev/null`. Exit `0` passed · `2` review required · `3` inconclusive.
 ```bash
-npm run ci                                            # main: PASSED (decisions recorded, staging rule corrected)
-WHO_MOVES_HEAD=example-head npm run ci                # the raw upgrade PR, before any review: FAILED (2 unreviewed)
-WHO_MOVES_HEAD=demo/reintroduce npm run ci            # the rejected behaviour reintroduced: FAILED, names waitlist-only
-npm test                                              # 13 tests: generic rules, value-only change, A4 incomplete cases, A5 isolation
+npm run ci                                            # main: PASSED, decisions recorded and staging rule corrected (exit 0)
+WHO_MOVES_HEAD=example-head npm run ci                # raw upgrade PR: 2 unreviewed changes (exit 2)
+WHO_MOVES_HEAD=demo/reintroduce npm run ci            # correction reverted: names waitlist-only (exit 2)
+WHO_MOVES_HEAD=demo/fixture-removed npm run ci        # reviewed fixture deleted, its hold still recorded (exit 3)
+./ci/release-evidence.sh                              # all five cases, CLI + offline CI, as a table
+npm test                                              # 18 offline tests
 ```
+Results from a fresh clone: [docs/evidence/release-decision.md](docs/evidence/release-decision.md). This is **local CI**: the GitHub Actions workflow ([.github/workflows/who-moves.yml](.github/workflows/who-moves.yml)) runs the same `ci/check.sh` but has not run on GitHub yet.
 
-### The review, commit by commit (all in this repo's history)
 | Commit | What happened | CI ([logs](docs/evidence)) |
 |---|---|---|
-| `example-base` | editor-app on `flagsmith-nodejs` 8.1.0 | — |
+| `example-base` | editor-app on `flagsmith-nodejs` 8.1.0 | n/a |
 | `example-head` | bump to 8.1.1 (2 files, zero flag changes) | 🔴 2 customers moved, unreviewed |
 | `Record release-owner decisions` | school-only accepted, waitlist-only held, both/neither kept | 🔴 waitlist-only is ON, reviewer expects OFF (held) |
 | `Correct staging rule` | waitlist alone no longer grants the beta | 🟢 all 4 match |
 | `demo/reintroduce` branch | correction reverted | 🔴 waitlist-only again |
+| `demo/fixture-removed` branch | waitlist-only fixture deleted, hold still in `expectations.json` | ⚪ inconclusive: the held decision is no longer checked |
 
-### Live capture from a real Flagsmith (optional)
-On a **disposable** Flagsmith (self-hosted or Cloud) with the CLI authenticated:
+**Where the decision persists:** [`examples/editor-app/who-moves/expectations.json`](examples/editor-app/who-moves/expectations.json), with the reviewer, reason, decision (accepted / held / control) and the SDK pair it was made for. `check` fails if any reviewed customer isn't evaluated any more.
+
+### Live staging capture (optional, needs a disposable Flagsmith and an admin credential)
+This path talks to a real Flagsmith. Everything above uses only the saved synthetic snapshot. On a **disposable** Flagsmith (self-hosted or Cloud) with the CLI authenticated:
 ```bash
 WHO_MOVES_PROJECT_ID=<id> examples/editor-app/flagsmith/setup-staging.sh   # creates Staging, editor_beta, the nested segment
 node skills/flagsmith-who-moves/scripts/who-moves.mjs capture --environment <Staging client key> --out captures/staging.private.json
@@ -87,7 +101,9 @@ Verified on self-hosted Flagsmith 2.290.0: the live export reproduces the same 4
 
 ## Measured: with vs without the skill
 
-Fresh Claude Code sessions (Opus 5.5), same repo, same SDK bump, same snapshot and fixtures, same prompt and reviewer reply; the skill installed only in one arm. Both arms finished correctly. Details and receipts: [docs/BENCHMARK.md](docs/BENCHMARK.md).
+**Both agents completed the release review. In one paired Opus 5.5 run, Who Moves? used 416,646 total tokens versus 854,394 without the skill, about 51% fewer.**
+
+Fresh Claude Code sessions, same repo, same SDK bump, same snapshot and fixtures, same prompt and reviewer reply; the skill installed only in one arm (skill as of commit `b195a99`). Details, method and receipts: [docs/BENCHMARK.md](docs/BENCHMARK.md).
 
 | | Without the skill | With Who Moves? |
 |---|---|---|
@@ -114,10 +130,10 @@ One trial per arm; numbers will move between runs.
 | A1 Released upgrade | ✅ real lockfile diff → 8.1.0/8.1.1 → exactly the 4 rows (synthetic snapshot **and** live self-hosted capture) |
 | A2 Unfamiliar input from a second person | ⏳ generic path tested (different flag, rule, traits, value-only change, no-change control); a second person's rule not yet run |
 | A3 Whole review | ✅ red → decisions → red (held) → correction → green → reintroduced → red |
-| A4 Incomplete evidence | ✅ empty fixtures, unreadable document, missing flag, SDK not in lockfile, SDK not installed offline → exit 3 |
-| A5 Isolation | ✅ `--network none` gate; evaluator blocks/reports network; private marker test |
-| A6 Token evidence | ✅ one run per arm, both complete (above) |
-| A7 Reuse and delivery | ⏳ skill discovered from a second app's `.claude/skills` in the benchmark; fresh-checkout run and video pending |
+| A4 Incomplete evidence | ✅ empty fixtures, unreadable document, missing flag, SDK not in lockfile, SDK not installed offline, a reviewed fixture removed or flag deselected → exit 3 |
+| A5 Isolation | ✅ `--network none` gate with an empty environment; evaluator blocks/reports network; private marker test; git history scanned for keys and captures (none) |
+| A6 Token evidence | ✅ one paired run, both arms complete (above) |
+| A7 Reuse and delivery | 🟡 fresh-clone replay + all five CI cases verified; skill discovered from a second app's `.claude/skills` in the benchmark. Demo video, public repo and a GitHub Actions run pending |
 
 ## Things we found along the way
 - **8.x and 9.x live under different npm names:** `flagsmith-nodejs` (8.1.0, 8.1.1) and `@flagsmith/nodejs` (from 9.0.0). Who Moves? resolves both.

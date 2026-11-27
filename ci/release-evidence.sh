@@ -30,7 +30,7 @@ for c in "${CASES[@]}"; do
   out="$(cd "$wt" && env -i PATH="$PATH" HOME="$HOME" node "$TOOL" check --config "$CONFIG" --base example-base --head "$sha")"; cli=$?
   WHO_MOVES_HEAD="$sha" "$ROOT/ci/check.sh" "$CONFIG" >/dev/null 2>&1; ci=$?
   git worktree remove --force "$wt" >/dev/null 2>&1
-  verdict="$(printf '%s' "$out" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const j=JSON.parse(d);process.stdout.write((j.state+": "+(j.summary||j.reason||"")).replace(/\|/g,"/").slice(0,160))})')"
+  verdict="$(printf '%s' "$out" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const j=JSON.parse(d);process.stdout.write((j.summary||((j.state||"")+": "+(j.reason||""))).replace(/\|/g,"/").slice(0,160))})')"
   ok=$([ "$cli" = "$want" ] && [ "$ci" = "$want" ] && echo "" || echo " ⚠️")
   [ -n "$ok" ] && fail=1
   echo "| $name | \`$sha\` (\`${r#origin/}\`) | $want | $cli | $ci | $verdict$ok |"
