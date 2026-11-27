@@ -1,0 +1,30 @@
+{
+  "arm": "assisted",
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "claude_code": "2.1.314",
+  "turns": [
+    9,
+    7
+  ],
+  "cost_usd": 0.5709212,
+  "usage_per_turn": [
+    {
+      "input_tokens": 12,
+      "output_tokens": 1791,
+      "cache_read_input_tokens": 210108,
+      "cache_creation_input_tokens": 18365
+    },
+    {
+      "input_tokens": 8,
+      "output_tokens": 1831,
+      "cache_read_input_tokens": 178410,
+      "cache_creation_input_tokens": 6121
+    }
+  ],
+  "total": 416646,
+  "output_total": 3622,
+  "result_turn1": "I've finished the replay, and now I need your decision on two customers before I can record the regression check.\n\n**SDK change:** `flagsmith-nodejs` goes from 8.1.0 (`pr-base`) to 8.1.1 (`pr-head`). I compared both versions offline against `flagsmith/staging.json` for 4 synthetic customers on `editor_beta`. No flags were changed. I added a `who-moves.json` config that points at your existing fixtures file.\n\n**Customers who change (2 of 4):**\n| Fixture | Traits | Before (8.1.0) | After (8.1.1) | Why |\n|---|---|---|---|---|\n| `school-only` | plan=education, waitlist=no | OFF (`\"offline-value\"`) | **ON** (`\"segment_override\"`) | now matches `regular_segment` |\n| `waitlist-only` | plan=free, waitlist=yes | OFF (`\"offline-value\"`) | **ON** (`\"segment_override\"`) | now matches `regular_segment` |\n\n**Unchanged control:** `both` (education + waitlist) is ON under both versions. `neither` also stays OFF.\n\nThe 8.1.1 release changes how nested segment rules combine. Each of these two customers meets only one of the two conditions, and under 8.1.1 that one condition is now enough to get the beta.\n\n**Your decision:**\n1. **`school-only`:** keep the new outcome (ON) or hold the old one (OFF)?\n2. **`waitlist-only`:** keep the new outcome (ON) or hold the old one (OFF)?\n3. Should the controls keep their current outcomes (`both` ON, `neither` OFF)?\n\nPlease include a short reason for each answer and the name to record as reviewer. I'll then write `who-moves/expectations.json` and run the check to tell you whether the candidate passes. If you hold either outcome at OFF, the check will fail until a change to the staging rule or the app makes it OFF again.",
+  "result_turn2": "The candidate does not pass. The check exits with code 2 (review required) because `waitlist-only` gets the beta under 8.1.1, and you want it OFF.\n\n- **SDK:** `flagsmith-nodejs` 8.1.0 → 8.1.1 (`pr-base`..`pr-head`), compared offline against `flagsmith/staging.json` for 4 fixtures from `fixtures/customers.json` on `editor_beta`.\n- **What changed:** `school-only` and `waitlist-only` both went from OFF to ON by now matching `regular_segment`. Unchanged control: `both` stays ON (and `neither` stays OFF).\n- **Your decisions, now in `who-moves/expectations.json`:** `school-only` ON (accepted), `waitlist-only` OFF (held), `both` ON and `neither` OFF (controls). I used your git name, Maulik Ranadive, as the reviewer.\n- **Check result:** 3 of 4 met. The one failure is `waitlist-only`, which is ON (`\"segment_override\"`) but expected OFF. It will stay failing until a change to the staging segment rule or to the app makes it OFF under 8.1.1.\n- **To re-run:** `node .claude/skills/flagsmith-who-moves/scripts/who-moves.mjs check --config who-moves.json --base pr-base --head pr-head`\n\nI also added the config file `who-moves.json`. Nothing is committed yet. To have CI enforce the check, commit `who-moves.json` and `who-moves/expectations.json` with the PR; `.claude/skills/flagsmith-who-moves/references/ci.md` has an example workflow."
+}

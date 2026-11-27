@@ -40,9 +40,9 @@ function makeApp({ doc, fixtures, flags, lockBase = LOCK_810, lockHead = LOCK_81
   git('config', 'user.email', 'test@example.com');
   git('config', 'user.name', 'test');
   fs.writeFileSync(path.join(dir, 'package-lock.json'), lockBase);
-  git('add', '-A'); git('commit', '-q', '-m', 'base'); git('tag', 'base');
+  git('add', '-A'); git('commit', '-q', '-m', 'base'); git('tag', 'pr-base');
   fs.writeFileSync(path.join(dir, 'package-lock.json'), lockHead);
-  git('add', '-A'); git('commit', '-q', '--allow-empty', '-m', 'head'); git('tag', 'head');
+  git('add', '-A'); git('commit', '-q', '--allow-empty', '-m', 'head'); git('tag', 'pr-head');
   fs.mkdirSync(path.join(dir, 'who-moves'));
   fs.writeFileSync(path.join(dir, 'snapshot.json'), snapshotText ?? JSON.stringify(doc));
   fs.writeFileSync(path.join(dir, 'who-moves/fixtures.json'), JSON.stringify(fixtures));
@@ -53,7 +53,7 @@ function makeApp({ doc, fixtures, flags, lockBase = LOCK_810, lockHead = LOCK_81
 }
 
 function run(dir, cmd, extra = []) {
-  const r = spawnSync(process.execPath, [TOOL, cmd, '--config', path.join(dir, 'who-moves.json'), '--base', 'base', '--head', 'head', '--offline', ...extra], { cwd: dir, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [TOOL, cmd, '--config', path.join(dir, 'who-moves.json'), '--base', 'pr-base', '--head', 'pr-head', '--offline', ...extra], { cwd: dir, encoding: 'utf8' });
   let json = null;
   try { json = JSON.parse(r.stdout); } catch { /* text output */ }
   return { code: r.status, json, out: r.stdout };

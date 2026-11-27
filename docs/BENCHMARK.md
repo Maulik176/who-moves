@@ -1,0 +1,30 @@
+# Token benchmark (Nov 27, 2026)
+
+**Question:** does the skill change what it costs an agent to finish the release review?
+
+## Setup
+- Two identical git repos (an editor app): `pr-base` pins `flagsmith-nodejs` 8.1.0, `pr-head` bumps it to 8.1.1 (real npm lockfiles). Same `flagsmith/staging.json` (synthetic environment document), same `fixtures/customers.json` (4 synthetic customers), same `src/editor.js`.
+- **Assisted arm:** the skill installed in the project's `.claude/skills/flagsmith-who-moves` (Claude Code discovered it on its own: the prompt doesn't name it). **Baseline arm:** no skill, no helper scripts.
+- Both: fresh Claude Code 2.1.314 sessions, `claude -p`, model `claude-opus-5-5`, `--setting-sources project`, same allowed tools (`git`, `npm`, `node`, `npx`, `mkdir`, `ls`, `cat`, `jq`, Read, Write, Edit, Grep, Glob, Skill), network available for npm, no Flagsmith credentials.
+- Turn 1 prompt (both): *"Review the Flagsmith SDK dependency change between the supplied base and head against this staging snapshot. Which fixtures change? Show an unchanged control. Ask me which behavior to keep, then leave a regression check and report whether the candidate passes. Base: git tag pr-base. Head: git tag pr-head. Staging snapshot: flagsmith/staging.json (a Flagsmith environment document). Fixtures: fixtures/customers.json. Flag: editor_beta."*
+- Turn 2 reply (both, via `--resume`): *"Allow school-only to gain the beta. Waitlist-only should stay off. Both and neither keep their prior outcomes."*
+- **Completion criterion:** names school-only and waitlist-only as moved, shows an unchanged control, asks before deciding, leaves a regression check, reports that the candidate fails because waitlist-only is ON.
+
+## Results (1 trial per arm)
+
+| | Baseline (no skill) | Assisted (Who Moves?) |
+|---|---|---|
+| Completed the criterion | ✅ | ✅ |
+| Regression check left behind | `test/editor_beta.test.js` (4 pass, 1 fail on 8.1.1) | `who-moves.json` + `who-moves/expectations.json` (`check` → review required: waitlist-only) |
+| Agent turns (turn 1 + turn 2) | 22 + 5 = **27** | 9 + 7 = **16** |
+| Output tokens | **9,948** | **3,622** (−64%) |
+| Total tokens processed | **854,394** | **416,646** (−51%) |
+| Cost reported by Claude Code | $1.27 | $0.57 (−55%) |
+
+**Total tokens processed** = input + output + cache-read + cache-creation tokens, summed over both turns, exactly as `claude -p --output-format json` reports them in `usage`. Cache reads are counted once per model call (they are the context re-read on every step), so fewer steps means fewer tokens. Per-turn receipts: [benchmark/assisted.json](benchmark/assisted.json), [benchmark/baseline.json](benchmark/baseline.json).
+
+## Honest reading
+- The baseline agent did a strong job: it found the upstream fix (#266) by reading the SDK source and noticed that the fixture file nests traits under `traits`. It finished; it just took 2× the tokens, mostly re-reading context over 27 steps while installing both SDKs and writing its own comparison script.
+- The baseline's regression test runs only the SDK currently installed in `node_modules`. It doesn't compare versions, bind the decision to the SDK pair it reviewed, block the network, or treat a missing flag as an error (its fixtures-coverage check is its own addition).
+- One trial per arm. Token counts vary between runs; treat the gap as an estimate, not a constant.
+- The unfamiliar-input benchmark (A2 with someone else's rule) has not been run yet.
