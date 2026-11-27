@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "expectations": [
+    {
+      "fixture": "both",
+      "flag": "editor_beta",
+      "expect": {
+        "enabled": true
+      },
+      "decision": "control",
+      "reason": "Keep prior outcome.",
+      "reviewer": "Maulik (release owner)",
+      "decided_at": "2026-11-27T15:55:11.597Z",
+      "reviewed_change": {
+        "package": "flagsmith-nodejs",
+        "before": "8.1.0",
+        "after": "8.1.1",
+        "observed_before": {
+          "present": true,
+          "enabled": true,
+          "value": "segment_override"
+        },
+        "observed_after": {
+          "present": true,
+          "enabled": true,
+          "value": "segment_override"
+        },
+        "snapshot_sha256": "d233a53e7451",
+        "fixtures_sha256": "0abdaabd76c0"
+      }
+    },
+    {
+      "fixture": "neither",
+      "flag": "editor_beta",
+      "expect": {
+        "enabled": false
+      },
+      "decision": "control",
+      "reason": "Keep prior outcome.",
+      "reviewer": "Maulik (release owner)",
+      "decided_at": "2026-11-27T15:55:11.631Z",
+      "reviewed_change": {
+        "package": "flagsmith-nodejs",
+        "before": "8.1.0",
+        "after": "8.1.1",
+        "observed_before": {
+          "present": true,
+          "enabled": false,
+          "value": "offline-value"
+        },
+        "observed_after": {
+          "present": true,
+          "enabled": false,
+          "value": "offline-value"
+        },
+        "snapshot_sha256": "d233a53e7451",
+        "fixtures_sha256": "0abdaabd76c0"
+      }
+    },
+    {
+      "fixture": "school-only",
+      "flag": "editor_beta",
+      "expect": {
+        "enabled": true
+      },
+      "decision": "accepted",
+      "reason": "Education customers may join the editor beta.",
+      "reviewer": "Maulik (release owner)",
+      "decided_at": "2026-11-27T15:55:11.529Z",
+      "reviewed_change": {
+        "package": "flagsmith-nodejs",
+        "before": "8.1.0",
+        "after": "8.1.1",
+        "observed_before": {
+          "present": true,
+          "enabled": false,
+          "value": "offline-value"
+        },
+        "observed_after": {
+          "present": true,
+          "enabled": true,
+          "value": "segment_override"
+        },
+        "snapshot_sha256": "d233a53e7451",
+        "fixtures_sha256": "0abdaabd76c0"
+      }
+    },
+    {
+      "fixture": "waitlist-only",
+      "flag": "editor_beta",
+      "expect": {
+        "enabled": false
+      },
+      "decision": "held",
+      "reason": "Waitlist alone must not grant the beta; hold until the rule is corrected.",
+      "reviewer": "Maulik (release owner)",
+      "decided_at": "2026-11-27T15:55:11.556Z",
+      "reviewed_change": {
+        "package": "flagsmith-nodejs",
+        "before": "8.1.0",
+        "after": "8.1.1",
+        "observed_before": {
+          "present": true,
+          "enabled": false,
+          "value": "offline-value"
+        },
+        "observed_after": {
+          "present": true,
+          "enabled": true,
+          "value": "segment_override"
+        },
+        "snapshot_sha256": "d233a53e7451",
+        "fixtures_sha256": "0abdaabd76c0"
+      }
+    }
+  ]
+}
