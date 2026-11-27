@@ -1,0 +1,7 @@
+{
+  "lockfile": "package-lock.json",
+  "snapshot": "flagsmith/staging.json",
+  "fixtures": "who-moves/fixtures.json",
+  "expectations": "who-moves/expectations.json",
+  "flags": ["editor_beta"]
+}

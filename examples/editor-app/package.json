@@ -1,0 +1,12 @@
+{
+  "name": "editor-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Example app for Who Moves?: picks the editor from the editor_beta flag.",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "flagsmith-nodejs": "8.1.0"
+  }
+}

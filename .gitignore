@@ -1,0 +1,5 @@
+node_modules/
+.who-moves/
+*.private.json
+captures/
+.DS_Store

@@ -1,0 +1,81 @@
+{
+  "api_key": "synthetic",
+  "project": {
+    "name": "Test project",
+    "organisation": {
+      "feature_analytics": false,
+      "name": "Test Org",
+      "id": 1,
+      "persist_trait_data": true,
+      "stop_serving_flags": false
+    },
+    "id": 1,
+    "hide_disabled_flags": false,
+    "segments": [
+      {
+        "name": "regular_segment",
+        "feature_states": [
+          {
+            "feature_state_value": "segment_override",
+            "multivariate_feature_state_values": [],
+            "django_id": 81027,
+            "feature": {
+              "name": "editor_beta",
+              "type": "STANDARD",
+              "id": 1
+            },
+            "enabled": true
+          }
+        ],
+        "id": 1,
+        "rules": [
+          {
+            "type": "ANY",
+            "conditions": [],
+            "rules": [
+              {
+                "type": "ALL",
+                "conditions": [
+                  {
+                    "operator": "EQUAL",
+                    "property_": "plan",
+                    "value": "education"
+                  }
+                ],
+                "rules": []
+              },
+              {
+                "type": "ALL",
+                "conditions": [
+                  {
+                    "operator": "EQUAL",
+                    "property_": "joined_waitlist",
+                    "value": "yes"
+                  }
+                ],
+                "rules": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "segment_overrides": [],
+  "id": 1,
+  "feature_states": [
+    {
+      "multivariate_feature_state_values": [],
+      "feature_state_value": "offline-value",
+      "id": 1,
+      "featurestate_uuid": "40eb539d-3713-4720-bbd4-829dbef10d51",
+      "feature": {
+        "name": "editor_beta",
+        "type": "STANDARD",
+        "id": 1
+      },
+      "feature_segment": null,
+      "enabled": false
+    }
+  ]
+}
