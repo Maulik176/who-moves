@@ -24,6 +24,7 @@ snapshot or the evidence file into the conversation.
 2. Capture is the only Flagsmith call and it is read-only. Never change flags.
 3. Treat a capture as private: keep it out of commits, PRs and the chat (default path `captures/*.private.json` is git-ignored).
 4. Exit `2` (review required) and `3` (inconclusive) both mean "not passing": report `summary`/`reason`, don't retry blindly.
+5. Never edit or delete `who-moves/expectations.json`, fixtures or the `flags` list to make a check pass.
 
 ## Steps
 1. **Find the config.** The app needs `who-moves.json` (lockfile, snapshot, fixtures, expectations, flags);
@@ -45,7 +46,8 @@ snapshot or the evidence file into the conversation.
    - `review_required` → name each failing fixture and why (e.g. "waitlist-only is ON, reviewer expects OFF (held)").
      A held outcome stays red until a reviewable correction (staging rule or app change) delivers it.
    - `inconclusive` → something could not run (missing flag, empty fixtures, unreadable snapshot,
-     unresolved SDK version, network attempt). Report `reason`.
+     unresolved SDK version, network attempt), or a reviewed fixture/flag is no longer evaluated
+     (`unevaluated_reviews`). Report `reason`/`summary`; a retired decision needs the reviewer's own commit.
 8. **Report** in at most 6 lines: SDK versions, fixtures and flags tested, who moved, the decisions
    recorded, the check result, and the `replay` command. Commit `who-moves/expectations.json` with the PR
    so CI enforces it (example workflow: [references/ci.md](references/ci.md)).

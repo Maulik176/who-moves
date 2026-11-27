@@ -277,6 +277,8 @@ function replayCore(cfg, opts) {
     snapshot: { file: path.relative(cfg.dir, snapFile), sha256: snapshot.sha256 },
     fixtures: { count: fixtures.list.length, sha256: fixtures.sha256 },
     flags: cfg.flags,
+    fixture_ids: fixtures.list.map((f) => f.id),
+    snapshot_args: opts.snapshot ? ['--snapshot', String(opts.snapshot)] : opts['snapshot-ref'] ? ['--snapshot-ref', String(opts['snapshot-ref'])] : [],
     rows,
   };
   fs.mkdirSync(cfg.work, { recursive: true });
@@ -303,7 +305,23 @@ function summarize(report) {
 }
 
 const replayCommand = (cfg, report) =>
-  `node ${path.relative(process.cwd(), path.join(HERE, 'who-moves.mjs')) || 'who-moves.mjs'} check --config ${path.relative(process.cwd(), cfg.path)} --base ${report.refs.base} --head ${report.refs.head}`;
+  [`node ${path.relative(process.cwd(), path.join(HERE, 'who-moves.mjs')) || 'who-moves.mjs'} check`, `--config ${path.relative(process.cwd(), cfg.path)}`, `--base ${report.refs.base}`, `--head ${report.refs.head}`, ...(report.snapshot_args.length ? [report.snapshot_args.join(' ')] : [])].join(' ');
+
+// Every reviewed fixture x flag must still be evaluated. If a fixture was removed or a flag deselected,
+// the reviewer's decision is no longer being checked: that's inconclusive, never a pass.
+function unevaluatedReviews(report, exp) {
+  const evaluated = new Set(report.rows.map((r) => `${r.fixture}\u0000${r.flag}`));
+  const fixtureIds = new Set(report.fixture_ids);
+  const flags = new Set(report.flags);
+  return exp.expectations
+    .filter((e) => !evaluated.has(`${e.fixture}\u0000${e.flag}`))
+    .map((e) => ({
+      fixture: e.fixture,
+      flag: e.flag,
+      decision: e.decision,
+      why: [!fixtureIds.has(e.fixture) && 'fixture is no longer in the fixtures file', !flags.has(e.flag) && 'flag is no longer selected in the config'].filter(Boolean).join(' and '),
+    }));
+}
 
 // ------------------------------------------------------------------ expectations (human decisions)
 
@@ -453,6 +471,26 @@ function cmdCheck(opts) {
   const exp = loadExpectations(cfg.expectations);
   const results = evaluateExpectations(report, exp);
   const bad = results.filter((r) => ['unmet', 'unreviewed', 'stale_review'].includes(r.status));
+
+  const lost = unevaluatedReviews(report, exp);
+  if (lost.length) {
+    const summary = `inconclusive: ${lost.length} reviewed decision(s) were not checked: ${lost.map((m) => `${m.fixture}/${m.flag} (${m.decision}) ${m.why}`).join('; ')}. Restore the fixture or flag, or have the reviewer remove the expectation in a reviewed commit.`;
+    const payload = {
+      state: 'inconclusive',
+      summary,
+      unevaluated_reviews: lost,
+      also_failing: bad.map((r) => ({ fixture: r.fixture, flag: r.flag, status: r.status, why: r.why })),
+      evidence: path.relative(process.cwd(), reportPath),
+      replay: replayCommand(cfg, report),
+    };
+    const text = [
+      `Who Moves? check · ${report.sdk.package} ${report.sdk.before} -> ${report.sdk.after} · snapshot ${short(report.snapshot.sha256)} · ${report.fixtures.count} fixtures`,
+      ...lost.map((m) => `  MISSING ${m.fixture.padEnd(16)} ${m.flag.padEnd(14)} reviewed (${m.decision}) but not evaluated: ${m.why}`),
+      `RESULT: ${summary}`,
+      `replay: ${payload.replay}`,
+    ].join('\n');
+    emit(payload, EXIT.inconclusive, text);
+  }
   const state = bad.length ? 'review_required' : 'passed';
   const label = { met: 'ok  ', control: 'ok  ', unmet: 'FAIL', unreviewed: 'FAIL', stale_review: 'FAIL' };
   const summary =

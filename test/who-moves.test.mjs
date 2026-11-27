@@ -186,3 +186,80 @@ test('A5: the evaluator blocks network access and reports the attempt', () => {
   const out = JSON.parse(r.stdout);
   assert.deepEqual(out.networkAttempts, ['fetch', 'https.get']);
 });
+
+// ---- Coverage must not disappear silently (false-pass regression, found in review of 0799bd4) ----
+
+const decideAll = (dir, flag, answers) => {
+  for (const [fixture, expect] of answers) {
+    const r = spawnSync(process.execPath, [TOOL, 'decide', '--config', path.join(dir, 'who-moves.json'), '--fixture', fixture, '--flag', flag, '--expect', expect, '--reason', 'reviewed'], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stdout);
+  }
+};
+const CANONICAL_DECISIONS = [['school-only', 'on'], ['waitlist-only', 'off'], ['both', 'on'], ['neither', 'off']];
+const corrected = () => {
+  const doc = canonical();
+  doc.project.segments[0].rules[0].rules = doc.project.segments[0].rules[0].rules.filter((r) => r.conditions[0].property_ !== 'joined_waitlist');
+  return doc;
+};
+
+test('held decision on the original upgrade still fails with exit 2', () => {
+  const dir = makeApp({ doc: canonical(), fixtures: FOUR, flags: ['editor_beta'] });
+  run(dir, 'replay');
+  decideAll(dir, 'editor_beta', CANONICAL_DECISIONS);
+  const r = run(dir, 'check');
+  assert.equal(r.code, 2);
+  assert.deepEqual(r.json.failing.map((f) => f.fixture), ['waitlist-only']);
+});
+
+test('corrected targeting satisfies every reviewed decision: exit 0', () => {
+  const dir = makeApp({ doc: canonical(), fixtures: FOUR, flags: ['editor_beta'] });
+  run(dir, 'replay');
+  decideAll(dir, 'editor_beta', CANONICAL_DECISIONS);
+  fs.writeFileSync(path.join(dir, 'snapshot.json'), JSON.stringify(corrected()));
+  const r = run(dir, 'check');
+  assert.equal(r.code, 0, r.out);
+  assert.equal(r.json.state, 'passed');
+});
+
+test('removing a reviewed fixture is inconclusive (exit 3) and names the pair, never a pass', () => {
+  const dir = makeApp({ doc: canonical(), fixtures: FOUR, flags: ['editor_beta'] });
+  run(dir, 'replay');
+  decideAll(dir, 'editor_beta', CANONICAL_DECISIONS);
+  const expBefore = fs.readFileSync(path.join(dir, 'who-moves/expectations.json'), 'utf8');
+  fs.writeFileSync(path.join(dir, 'who-moves/fixtures.json'), JSON.stringify(FOUR.filter((f) => f.id !== 'waitlist-only')));
+  const r = run(dir, 'check');
+  assert.equal(r.code, 3, r.out);
+  assert.equal(r.json.state, 'inconclusive');
+  assert.deepEqual(r.json.unevaluated_reviews.map((m) => [m.fixture, m.flag, m.decision]), [['waitlist-only', 'editor_beta', 'held']]);
+  assert.match(r.json.unevaluated_reviews[0].why, /fixture is no longer in the fixtures file/);
+  assert.match(r.json.summary, /waitlist-only\/editor_beta \(held\)/);
+  assert.equal(fs.readFileSync(path.join(dir, 'who-moves/expectations.json'), 'utf8'), expBefore, 'the reviewer\'s expectation is never deleted');
+  // ...even when every remaining pair would pass on the corrected targeting
+  fs.writeFileSync(path.join(dir, 'snapshot.json'), JSON.stringify(corrected()));
+  assert.equal(run(dir, 'check').code, 3);
+});
+
+test('deselecting a reviewed flag is inconclusive (exit 3) and names the pair', () => {
+  const doc = canonical();
+  doc.feature_states.push(fstate('editor_theme', 2, true, 'classic'));
+  doc.project.segments[0].feature_states.push(fstate('editor_theme', 2, true, 'modern'));
+  const dir = makeApp({ doc, fixtures: FOUR, flags: ['editor_beta', 'editor_theme'] });
+  run(dir, 'replay');
+  decideAll(dir, 'editor_beta', CANONICAL_DECISIONS);
+  decideAll(dir, 'editor_theme', [['school-only', 'on'], ['waitlist-only', 'on'], ['both', 'on'], ['neither', 'on']]);
+  const cfgFile = path.join(dir, 'who-moves.json');
+  const cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...cfg, flags: ['editor_theme'] }));
+  const r = run(dir, 'check');
+  assert.equal(r.code, 3, r.out);
+  assert.deepEqual(r.json.unevaluated_reviews.map((m) => m.fixture).sort(), ['both', 'neither', 'school-only', 'waitlist-only']);
+  assert.ok(r.json.unevaluated_reviews.every((m) => m.flag === 'editor_beta' && /flag is no longer selected/.test(m.why)));
+});
+
+test('the printed replay command reproduces the run (keeps --snapshot-ref)', () => {
+  const dir = makeApp({ doc: canonical(), fixtures: FOUR, flags: ['editor_beta'] });
+  const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'ignore' });
+  git('add', '-A'); git('commit', '-q', '-m', 'snapshot');
+  const r = run(dir, 'check', ['--snapshot-ref', 'HEAD']);
+  assert.match(r.json.replay, /--snapshot-ref HEAD$/);
+});
