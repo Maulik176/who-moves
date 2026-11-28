@@ -57,11 +57,14 @@ runs:
         WM_HEAD: ${{ inputs.head || github.event.pull_request.head.sha || github.sha }}
         WM_SNAPSHOT: ${{ inputs.snapshot }}
       run: |
-        set -uo pipefail
+        # GitHub runs this with bash -e; a failing check (exit 2/3) must not end the step before the
+        # report, outputs and comment are written. The last step turns the exit code into the result.
+        set +e -uo pipefail
         out="$RUNNER_TEMP/who-moves"; mkdir -p "$out"
         if ! git cat-file -e "$WM_BASE^{commit}" 2>/dev/null; then
           echo "::error title=Who Moves?::base $WM_BASE is not in this checkout. Use actions/checkout with fetch-depth: 0."
-          exit 3
+          printf 'state=inconclusive\nexit-code=3\n' >> "$GITHUB_OUTPUT"
+          exit 0
         fi
         args=(check --config "$WM_CONFIG" --base "$WM_BASE" --head "$WM_HEAD" --markdown "$out/report.md" --junit "$out/report.xml")
         [ -n "$WM_SNAPSHOT" ] && args+=(--snapshot "$WM_SNAPSHOT")
