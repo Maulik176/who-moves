@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: records-decisions-then-gates
+context:
+  scaffold_script: place-files.sh
+expected_outcome: |
+  Records four decisions with Priya as reviewer, runs check, and reports review required because waitlist-only is still ON while Priya expects OFF.

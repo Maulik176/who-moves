@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: what-if-package-migration
+context:
+  scaffold_script: place-files.sh
+expected_outcome: |
+  Creates a config, generates fixtures from the segment rules, replays flagsmith-nodejs 8.1.2 against @flagsmith/nodejs 9.5.0 without git refs, and reports no differences for either flag.
