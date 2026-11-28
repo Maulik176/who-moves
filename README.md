@@ -36,6 +36,9 @@ CI (no network, no credentials) ──► passed | review required | inconclusiv
 - **Discovery via git:** versions come from both lockfiles (`git show <ref>:package-lock.json`), including npm aliases and lockfile v1–v3. Supports `flagsmith-nodejs` (≤ 8.x) and `@flagsmith/nodejs` (9.x+).
 - **One capture, two SDKs:** the Flagsmith CLI exports the environment document once; both pinned SDKs evaluate those same bytes through their public offline API (`offlineMode` + `LocalFileHandler`).
 - **Presence before value:** both SDKs return a default `enabled: false` for a flag that doesn't exist, which looks like a real "off". Who Moves? checks `allFlags()` first and reports `MISSING` as inconclusive, never as off.
+- **Every flag, plus the environment itself:** with no `flags` in the config, every flag in the snapshot is compared (`--flags a,b` narrows a run). Each fixture is evaluated with `getIdentityFlags`, and one extra row, `@environment`, with `getEnvironmentFlags`, so a changed environment default shows up too.
+- **A crash is an observation:** if the old SDK throws and the new one serves `ON`, that's a move (`ERROR -> ON`) the release owner can accept; the SDK's error and its cause are kept in the evidence. If the *new* SDK throws, `check` fails and `decide` refuses to accept it. Real case: `flagsmith-nodejs` 8.1.0 throws for every evaluation of a document with a multivariate identity override ("Do not know how to serialize a BigInt"); 8.1.1 fixed it ([#279](https://github.com/Flagsmith/flagsmith-nodejs-client/pull/279)).
+- **No SDK change, nothing to do:** if both refs pin the same SDK version, `replay` and `check` exit `0` with `no_sdk_change` without installing anything, so the gate can run on every PR.
 - **Humans decide, CI enforces:** `decide` records one reviewer answer per fixture × flag in `who-moves/expectations.json`. There is no "accept all": expectations never come from candidate output. A review covers the SDK pair it saw, so a later bump that moves the same customer asks again. Deleting a reviewed fixture or deselecting a reviewed flag makes the check inconclusive, never green.
 - **Offline by construction:** the evaluator blocks sockets, DNS, `http(s)` and `fetch` and fails as inconclusive if the SDK tries; CI also runs it in `docker --network none` with an empty environment. No Flagsmith credential is ever needed after capture.
 - **Small agent output:** every command returns one JSON object (~1 KB); the full matrix stays in `.who-moves/last-report.json`.
@@ -64,11 +67,12 @@ node skills/flagsmith-who-moves/scripts/who-moves.mjs replay --config examples/e
 `--snapshot-ref example-head` replays the synthetic staging snapshot **as committed in the upgrade PR** (`examples/editor-app/flagsmith/staging.json`), before the later correction. Expected output (verified from a fresh clone with an empty environment, exit 0):
 ```
 Who Moves? flagsmith-nodejs 8.1.0 -> 8.1.1 · example-base(3c593533af1a) -> example-head(0d6abaa850f1)
-snapshot .who-moves/snapshot-at-ref.json sha256:d233a53e7451 · 4 fixtures · flags: editor_beta
+snapshot .who-moves/snapshot-at-ref.json sha256:d233a53e7451 · 4 fixtures + @environment · flags: editor_beta
   MOVED     school-only      editor_beta    OFF ("offline-value") -> ON ("segment_override")
   MOVED     waitlist-only    editor_beta    OFF ("offline-value") -> ON ("segment_override")
   unchanged both             editor_beta    ON ("segment_override")
   unchanged neither          editor_beta    OFF ("offline-value")
+  unchanged @environment     editor_beta    OFF ("offline-value")
 `editor_beta` changed for 2 of 4 synthetic customers. school-only and waitlist-only went from OFF ("offline-value") to ON ("segment_override"). Awaiting release-owner decision.
 ```
 
@@ -153,7 +157,7 @@ One trial per arm; numbers will move between runs.
 - Self-hosted free plans allow **1 project per organisation**; the setup script can add a Staging environment to an existing disposable project.
 
 ## Limits
-- Node SDKs and npm lockfiles only. One snapshot per run. Coverage is the fixtures you supply: it says "changed for 2 of 4 fixtures", never how many real customers.
+- Node SDKs and npm lockfiles only. One snapshot per run. Text output lists at most 40 rows per section (and unchanged rows only for runs of up to 12 checks); `.who-moves/last-report.json` always has every row. Coverage is the fixtures you supply: it says "changed for 2 of 4 fixtures", never how many real customers.
 - Compares flag presence, enabled and value; multivariate weights are compared through the value each fixture receives.
 - Corrections are the reviewer's job (a staging rule or app change). Who Moves? never edits Flagsmith.
 

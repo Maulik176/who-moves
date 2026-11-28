@@ -32,12 +32,15 @@ snapshot or the evidence file into the conversation.
    and synthetic fixtures; ask for traits you can't infer.
 2. **Versions.** `node W versions --config <cfg> --base <base ref> --head <head ref>`.
    For a GitHub PR: base = the PR's base branch commit, head = its head (`gh pr view N --json baseRefOid,headRefOid`).
-   If the SDK did not change, say so; you can still run `check` for regressions.
+   If the SDK did not change, say so and stop: `replay`/`check` would only print `no_sdk_change` (exit 0).
 3. **Snapshot.** If the human named a staging environment, capture it once (read-only):
    `node W capture --environment <name|client key> --out captures/staging.private.json`
    and pass `--snapshot captures/staging.private.json` to later commands. Otherwise use the config's snapshot.
 4. **Replay.** `node W replay --config <cfg> --base <b> --head <h> [--snapshot <file>]`.
+   Every flag in the snapshot is compared unless the config lists `flags` (or you pass `--flags a,b`).
    Report `summary`, the `changed` rows (before → after, with `why`), and one `unchanged_controls` row.
+   `@environment` is the environment-level row (no identity). `ERROR -> ON` means the old SDK threw and the
+   new one serves: a normal move to ask about. `errors_after` (the new SDK throws) can't be accepted: report it.
 5. **Ask the release owner** for each changed fixture: keep the new outcome or hold the old one?
    Also confirm the controls keep their outcome. Wait for the answer.
 6. **Record** each answer: `node W decide --config <cfg> --fixture <id> --flag <name> --expect on|off --reason "<their words>" --reviewer "<name>"`.
