@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: names-who-moves-on-sdk-bump
+context:
+  scaffold_script: place-files.sh
+expected_outcome: |
+  Names school-only and waitlist-only as moving from OFF to ON for editor_beta, says both and neither are unchanged, asks the release owner to keep or hold each move, and records no decision on its own.

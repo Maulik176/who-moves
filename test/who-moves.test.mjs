@@ -631,3 +631,36 @@ test('an app or SDK that is new in the PR has nothing to compare: sdk_added, exi
   const lockfileless = makeLockApp({ base: { 'README.md': 'no app yet' }, head: { 'package-lock.json': LOCK_811 } });
   assert.equal(run(lockfileless, 'check').json.state, 'sdk_added');
 });
+
+// ---- the skill itself: Agent Skills spec, links, and commands that really exist ----
+
+test('SKILL.md follows the Agent Skills spec and every command it shows is real', () => {
+  const dir = path.join(ROOT, 'skills/flagsmith-who-moves');
+  const text = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8');
+  const m = /^---\n([\s\S]*?)\n---\n/.exec(text);
+  assert.ok(m, 'YAML frontmatter');
+  const top = Object.fromEntries(m[1].split('\n').filter((l) => /^[a-z-]+:/.test(l)).map((l) => [l.slice(0, l.indexOf(':')), l.slice(l.indexOf(':') + 1).trim()]));
+  const allowed = new Set(['name', 'description', 'license', 'allowed-tools', 'metadata', 'compatibility']);
+  assert.deepEqual(Object.keys(top).filter((k) => !allowed.has(k)), [], 'only spec keys');
+  assert.match(top.name, /^[a-z0-9]+(-[a-z0-9]+)*$/);
+  assert.ok(top.name.length <= 64);
+  assert.equal(top.name, path.basename(dir), 'name matches the folder');
+  assert.ok(top.description.length > 0 && top.description.length <= 1024, `description is ${top.description.length} chars`);
+  assert.ok(!/[<>]/.test(top.description), 'no angle brackets in the description');
+  assert.ok(!/: | #/.test(top.description), 'description is a valid plain YAML scalar');
+  assert.ok(top.compatibility.length <= 500);
+  assert.ok(text.split('\n').length < 500, 'SKILL.md under 500 lines');
+  const skillMds = execFileSync('find', [dir, '-name', 'SKILL.md', '-not', '-path', '*/node_modules/*'], { encoding: 'utf8' }).trim().split('\n');
+  assert.equal(skillMds.length, 1, 'exactly one SKILL.md');
+  // relative links resolve
+  for (const [, link] of text.matchAll(/\]\(((?!https?:)[^)#]+)\)/g)) assert.ok(fs.existsSync(path.join(dir, link)), `link ${link} exists`);
+  // every `node W <command> --option` shown is a real command and option (docs can't drift from the CLI)
+  const seen = new Set();
+  for (const [, cmd, rest] of text.matchAll(/node W ([a-z]+)((?: (?:--[a-z-]+|<[^>]*>|[^\s`|]+))*)/g)) {
+    seen.add(cmd);
+    const help = spawnSync(process.execPath, [TOOL, cmd, '--help'], { encoding: 'utf8' });
+    assert.equal(help.status, 0, `command ${cmd} exists`);
+    for (const [opt] of rest.matchAll(/--[a-z-]+/g)) assert.ok(opt === '--help' || help.stdout.includes(`  ${opt} `), `${cmd} supports ${opt}`);
+  }
+  assert.deepEqual([...seen].sort(), ['capture', 'check', 'decide', 'fixtures', 'replay', 'versions'], 'the commands the skill teaches');
+});
