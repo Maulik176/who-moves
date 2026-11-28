@@ -33,6 +33,8 @@ snapshot or the evidence file into the conversation.
    and tell the human about any `coverage.gaps`. Never add `--include-overrides` unless the human asks.
 2. **Versions.** `node W versions --config <cfg> --base <base ref> --head <head ref>`.
    For a GitHub PR: base = the PR's base branch commit, head = its head (`gh pr view N --json baseRefOid,headRefOid`).
+   No PR yet ("what would upgrading to 9.5.0 do?"): skip the refs and pass `--before-sdk <current> --after-sdk <pkg@version>`
+   to `replay`. A local SDK checkout works as a spec too (`--after-sdk ../flagsmith-nodejs-client`).
    If the SDK did not change, say so and stop: `replay`/`check` would only print `no_sdk_change` (exit 0).
 3. **Snapshot.** If the human named a staging environment, capture it once (read-only):
    `node W capture --environment <name|client key> --out captures/staging.private.json`
