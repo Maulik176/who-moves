@@ -14,7 +14,7 @@ A dependency PR can change which customers get a feature without anyone editing 
 `flagsmith-nodejs` 8.1.0 → 8.1.1 changed how nested segment rules combine). This skill shows the
 release owner exactly which synthetic customers move, takes their decision, and turns it into a check.
 
-All work happens in `scripts/who-moves.mjs` (`W` below = this skill's `scripts/who-moves.mjs`).
+All work happens in `scripts/who-moves.mjs` (`W` below = this skill's `scripts/who-moves.mjs`). Run `node W <command> --help` for a command's options instead of reading the script.
 Each command prints one small JSON object; act on its `state` and `summary`. Never paste the
 snapshot or the evidence file into the conversation.
 

@@ -736,9 +736,72 @@ function cmdCheck(opts) {
 
 // ------------------------------------------------------------------ main
 
+const VERSION = '0.5.0';
+const OPT = {
+  config: 'FILE     who-moves.json (paths inside it are relative to it)',
+  base: 'REF      git ref whose lockfile gives the "before" SDK (or WHO_MOVES_BASE)',
+  head: 'REF      git ref whose lockfile gives the "after" SDK (or WHO_MOVES_HEAD)',
+  'before-sdk': 'SPEC     instead of --base: 8.1.0, pkg@version, or a path to a local SDK checkout',
+  'after-sdk': 'SPEC     instead of --head: same forms as --before-sdk',
+  snapshot: 'FILE     environment document to replay (default: "snapshot" in the config)',
+  'snapshot-ref': 'REF      replay the config\'s snapshot as committed at REF, not the working tree',
+  flags: 'A,B      only these flags (default: "flags" in the config, else every flag)',
+  offline: '         never install: fail as inconclusive if an SDK is missing (CI)',
+  format: 'json|text  output (default json: one object on stdout)',
+  environment: 'KEY      Flagsmith environment name or client key',
+  out: 'FILE     where to write',
+  'include-overrides': '         also turn identity-override identifiers into fixtures (may be real customers)',
+  'dry-run': '         print what would be generated, write nothing',
+  fixture: 'ID       fixture id (or @environment)',
+  flag: 'NAME     flag name',
+  expect: 'on|off   the outcome the reviewer wants',
+  value: 'V        also require this value',
+  reason: 'TEXT     the reviewer\'s own words (required)',
+  reviewer: 'NAME     who decided',
+  help: '         show this help',
+};
+const SIDES = ['config', 'base', 'head', 'before-sdk', 'after-sdk'];
+const SNAP = ['snapshot', 'snapshot-ref'];
+const COMMANDS = {
+  versions: { about: 'Show the SDK on each side (lockfile at each ref, or --before-sdk/--after-sdk). No network.', opts: SIDES },
+  prepare: { about: 'Install both pinned SDKs into .who-moves/sdk (needs the npm registry). Run once before --offline.', opts: SIDES },
+  capture: { about: 'Read-only export of one environment with `flagsmith environment document`; written chmod 600. Keep it private.', opts: ['environment', 'out'] },
+  fixtures: { about: 'Generate synthetic fixtures from the snapshot\'s segment rules, with a coverage report.', opts: ['config', ...SNAP, 'out', 'include-overrides', 'dry-run'] },
+  replay: { about: 'Evaluate every fixture x flag (plus @environment) on both SDKs, offline, and show who moves.', opts: [...SIDES, ...SNAP, 'flags', 'offline'] },
+  decide: { about: 'Record ONE human decision for a fixture x flag from the last replay. Never decide for the human.', opts: ['config', 'fixture', 'flag', 'expect', 'value', 'reason', 'reviewer'] },
+  check: { about: 'Replay, then enforce the recorded decisions. The CI entry point.', opts: [...SIDES, ...SNAP, 'flags', 'offline'] },
+};
+const EXITS = 'Exit codes: 0 passed/ok · 1 usage error · 2 review required · 3 inconclusive (a promised check could not run).';
+
+function helpText(name) {
+  const tool = 'node who-moves.mjs';
+  if (!name)
+    return [
+      `Who Moves? ${VERSION}: which synthetic customers a Flagsmith SDK upgrade moves, and is that intended?`,
+      '',
+      `Usage: ${tool} <command> [options]       ${tool} <command> --help`,
+      '',
+      ...Object.entries(COMMANDS).map(([n, c]) => `  ${n.padEnd(9)} ${c.about}`),
+      '',
+      'Typical review: versions -> (capture) -> fixtures -> replay -> ask the human -> decide -> check.',
+      EXITS,
+    ].join('\n');
+  const c = COMMANDS[name];
+  return [`${tool} ${name} [options]`, '', c.about, '', ...[...c.opts, 'format', 'help'].map((o) => `  --${o.padEnd(18)} ${OPT[o]}`), '', EXITS].join('\n');
+}
+
+const argv = process.argv.slice(2);
+if (!argv.length || ['help', '--help', '-h'].includes(argv[0])) {
+  process.stdout.write(helpText(COMMANDS[argv[1]] ? argv[1] : null) + '\n');
+  process.exit(EXIT.ok);
+}
+if (argv[0] === '--version') {
+  process.stdout.write(`${VERSION}\n`);
+  process.exit(EXIT.ok);
+}
 const { cmd, opts } = (() => {
   try {
-    return parseArgs(process.argv.slice(2));
+    return parseArgs(argv);
   } catch (e) {
     process.stdout.write(JSON.stringify({ state: 'usage_error', error: e.message }) + '\n');
     process.exit(EXIT.usage);
@@ -747,7 +810,15 @@ const { cmd, opts } = (() => {
 FORMAT = opts.format === 'text' ? 'text' : 'json';
 const handlers = { versions: cmdVersions, prepare: cmdPrepare, capture: cmdCapture, fixtures: cmdFixtures, replay: cmdReplay, decide: cmdDecide, check: cmdCheck };
 try {
-  if (!handlers[cmd]) throw new Usage(`unknown command "${cmd ?? ''}". Commands: ${Object.keys(handlers).join(', ')}`);
+  if (!handlers[cmd]) throw new Usage(`unknown command "${cmd}". Commands: ${Object.keys(handlers).join(', ')} (or --help)`);
+  if (opts.help) {
+    process.stdout.write(helpText(cmd) + '\n');
+    process.exit(EXIT.ok);
+  }
+  const allowed = new Set([...COMMANDS[cmd].opts, 'format']);
+  const unknown = Object.keys(opts).filter((k) => !allowed.has(k));
+  if (unknown.length) throw new Usage(`unknown option${unknown.length > 1 ? 's' : ''} for ${cmd}: ${unknown.map((k) => `--${k}`).join(', ')}. Run \`${cmd} --help\`.`);
+  if (opts.format !== undefined && !['json', 'text'].includes(opts.format)) throw new Usage('--format must be json or text');
   handlers[cmd](opts);
 } catch (e) {
   if (e instanceof Inconclusive)
