@@ -40,7 +40,7 @@ function makeApp({ doc, fixtures, flags, lockBase = LOCK_810, lockHead = LOCK_81
   const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'ignore' });
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 'test@example.com');
-  git('config', 'user.name', 'test');
+  git('config', 'user.name', 'test'); git('config', 'commit.gpgsign', 'false'); git('config', 'tag.gpgsign', 'false');
   fs.writeFileSync(path.join(dir, 'package-lock.json'), lockBase);
   git('add', '-A'); git('commit', '-q', '-m', 'base'); git('tag', 'pr-base');
   fs.writeFileSync(path.join(dir, 'package-lock.json'), lockHead);
@@ -470,7 +470,7 @@ test('fixtures: --out is required, ids you wrote win, duplicates across files ar
 function makeLockApp({ base, head, appDir = '.', doc = canonical(), fixtures = FOUR, flags = ['editor_beta'] }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'who-moves-lock-'));
   const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'ignore' });
-  git('init', '-q', '-b', 'main'); git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'test');
+  git('init', '-q', '-b', 'main'); git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'test'); git('config', 'commit.gpgsign', 'false'); git('config', 'tag.gpgsign', 'false');
   const write = (files) => { for (const [f, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); } };
   write(base); git('add', '-A'); git('commit', '-q', '-m', 'base'); git('tag', 'pr-base');
   write(head); git('add', '-A'); git('commit', '-q', '-m', 'head'); git('tag', 'pr-head');
