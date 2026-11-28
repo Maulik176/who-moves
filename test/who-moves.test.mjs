@@ -375,3 +375,92 @@ test('output stays small on a large environment: 60 flags, every row in the evid
   const check = run(dir, 'check', ['--format', 'text']).out.trim().split('\n');
   assert.ok(check.length <= 5, `check output has ${check.length} lines`);
 });
+
+// ---- fixture generation from segment rules ----
+
+const genRun = (dir, extra = []) => {
+  const r = spawnSync(process.execPath, [TOOL, 'fixtures', '--config', path.join(dir, 'who-moves.json'), ...extra], { cwd: dir, encoding: 'utf8' });
+  let json = null;
+  try { json = JSON.parse(r.stdout); } catch { /* text */ }
+  return { code: r.status, json, out: r.stdout };
+};
+const useFixtures = (dir, files) => {
+  const cfgFile = path.join(dir, 'who-moves.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), fixtures: files }));
+};
+
+test('generated fixtures find the #266 move on their own: only-condition identities move, the rest stay', () => {
+  const dir = makeApp({ doc: canonical(), fixtures: [{ id: 'placeholder', traits: {} }], flags: ['editor_beta'] });
+  const g = genRun(dir, ['--out', 'who-moves/generated.json']);
+  assert.equal(g.code, 0, g.out);
+  assert.deepEqual(g.json.coverage.conditions, { total: 2, covered: 2, sampled: 0, not_generated: 0 });
+  assert.match(g.json.summary, /Add "who-moves\/generated.json" to "fixtures"/);
+  useFixtures(dir, ['who-moves/generated.json']);
+  const r = run(dir, 'replay');
+  assert.deepEqual(r.json.changed.map((c) => c.fixture).sort(), ['regular_segment.joined_waitlist=yes', 'regular_segment.plan=education']);
+  assert.deepEqual(r.json.unchanged_controls.map((c) => c.fixture), ['no-traits', 'regular_segment.all']);
+});
+
+test('generated trait values satisfy every supported operator on the real SDK', () => {
+  const ops = [
+    ['EQUAL', 'plan', 'pro'], ['NOT_EQUAL', 'plan', 'free'], ['CONTAINS', 'email', '@corp.example'], ['NOT_CONTAINS', 'email', '@gmail'],
+    ['GREATER_THAN', 'seats', '50'], ['GREATER_THAN_INCLUSIVE', 'seats', '10'], ['LESS_THAN', 'age_days', '7'], ['LESS_THAN_INCLUSIVE', 'age_days', '30'],
+    ['IN', 'country', 'IN,BR,MX'], ['IS_SET', 'beta_opt_in', null], ['IS_NOT_SET', 'churned_at', null], ['MODULO', 'user_num', '4|1'],
+    ['REGEX', 'email', '.*@corp\\.example$'], ['GREATER_THAN', 'app_version', '2.4.0:semver'], ['LESS_THAN', 'app_version', '3.0.0:semver'],
+    ['EQUAL', '$.identity.traits.region', 'eu'],
+  ];
+  const flags = ops.map((_, i) => ({ ...fstate(`f_${i}`, 200 + i, false, null), featurestate_uuid: `00000000-0000-4000-8000-${String(200 + i).padStart(12, '0')}` }));
+  const segments = ops.map(([op, prop, value], i) => segment(`s${i}_${op.toLowerCase()}`, 300 + i, [{ type: 'ALL', conditions: [{ operator: op, property_: prop, value }], rules: [] }], [{ ...flags[i], enabled: true }]));
+  const dir = makeApp({ doc: documentWith({ flags, segments }), fixtures: [{ id: 'placeholder', traits: {} }] });
+  const g = genRun(dir, ['--out', 'gen.json']);
+  assert.equal(g.json.coverage.conditions.covered, ops.length, g.out);
+  useFixtures(dir, ['gen.json']);
+  run(dir, 'replay');
+  const rep = JSON.parse(fs.readFileSync(path.join(dir, '.who-moves/last-report.json'), 'utf8'));
+  ops.forEach(([op], i) => {
+    const fixture = JSON.parse(fs.readFileSync(path.join(dir, 'gen.json'), 'utf8')).find((f) => f.id.startsWith(`s${i}_`));
+    const row = rep.rows.find((r) => r.fixture === fixture.id && r.flag === `f_${i}`);
+    assert.equal(row.after.enabled, true, `${op}: ${fixture.id} ${JSON.stringify(fixture.traits)} should be in its segment`);
+  });
+});
+
+test('conditions it cannot satisfy are listed as gaps, never guessed', () => {
+  const segs = [
+    segment('impossible_regex', 1, [{ type: 'ALL', conditions: [{ operator: 'REGEX', property_: 'code', value: '^(?!a)b{3}c$' }], rules: [] }], [fstate('editor_beta', 1, true, null)]),
+    segment('context_path', 2, [{ type: 'ALL', conditions: [{ operator: 'EQUAL', property_: '$.environment.name', value: 'Staging' }], rules: [] }], [fstate('editor_beta', 1, true, null)]),
+    segment('unused', 3, [{ type: 'ALL', conditions: [cond('plan', 'x')], rules: [] }], []),
+  ];
+  const dir = makeApp({ doc: documentWith({ flags: [fstate('editor_beta', 1, false, null)], segments: segs }), fixtures: FOUR });
+  const g = genRun(dir, ['--dry-run']);
+  assert.equal(g.code, 0);
+  assert.deepEqual(g.json.coverage.gaps.map((x) => x.segment), ['impossible_regex', 'context_path']);
+  assert.equal(g.json.coverage.segments_skipped, 1, 'a segment that overrides no flag is skipped');
+  assert.ok(!fs.existsSync(path.join(dir, 'gen.json')));
+});
+
+test('identity override identifiers stay out unless asked for', () => {
+  const MARKER = 'PRIVATE-MARKER-c41d';
+  const doc = canonical();
+  doc.identity_overrides = [{ identifier: `${MARKER}@example.com`, identity_features: [] }];
+  const dir = makeApp({ doc, fixtures: FOUR, flags: ['editor_beta'] });
+  const g = genRun(dir, ['--out', 'gen.json']);
+  assert.ok(!g.out.includes(MARKER) && !fs.readFileSync(path.join(dir, 'gen.json'), 'utf8').includes(MARKER));
+  assert.match(g.json.summary, /1 identity override\(s\) left out/);
+  const withIds = genRun(dir, ['--out', 'gen.json', '--include-overrides']);
+  assert.ok(fs.readFileSync(path.join(dir, 'gen.json'), 'utf8').includes(MARKER));
+  assert.equal(withIds.json.coverage.identity_overrides.included, true);
+});
+
+test('fixtures: --out is required, ids you wrote win, duplicates across files are inconclusive', () => {
+  const dir = makeApp({ doc: canonical(), fixtures: [{ id: 'no-traits', traits: { plan: 'free' } }], flags: ['editor_beta'] });
+  assert.equal(genRun(dir).code, 1);
+  const g = genRun(dir, ['--out', 'gen.json']);
+  assert.equal(g.json.kept_from_your_files, 1);
+  assert.ok(!JSON.parse(fs.readFileSync(path.join(dir, 'gen.json'), 'utf8')).some((f) => f.id === 'no-traits'));
+  useFixtures(dir, ['who-moves/fixtures.json', 'gen.json']);
+  assert.equal(run(dir, 'replay').json.fixtures, 4, 'files are merged');
+  fs.writeFileSync(path.join(dir, 'gen.json'), JSON.stringify([{ id: 'no-traits', traits: {} }]));
+  const dup = run(dir, 'replay');
+  assert.equal(dup.code, 3);
+  assert.match(dup.json.reason, /duplicate fixture id: no-traits \(fixtures.json and gen.json\)/);
+});

@@ -8,6 +8,8 @@
 //   decide    --config F --fixture ID --flag NAME --expect on|off [--value V] --reason TEXT [--reviewer NAME]
 //                                                    record a HUMAN decision for one fixture x flag
 //   check     --config F --base REF --head REF       replay + enforce reviewed expectations (CI entry point)
+//   fixtures  --config F --out FILE [--include-overrides] [--dry-run]
+//                                                    generate synthetic fixtures from the snapshot's segment rules
 //
 // replay/check evaluate every flag in the snapshot unless the config's "flags" (or --flags a,b) narrows
 // them, for each fixture plus one environment-level row (@environment, no identity). An SDK that throws
@@ -22,6 +24,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { generateFixtures } from './generate.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SUPPORTED = ['flagsmith-nodejs', '@flagsmith/nodejs'];
@@ -90,7 +93,7 @@ function loadConfig(file) {
     dir,
     lockfile: cfg.lockfile || 'package-lock.json',
     snapshot: at(cfg.snapshot),
-    fixtures: at(cfg.fixtures),
+    fixtures: (Array.isArray(cfg.fixtures) ? cfg.fixtures : cfg.fixtures ? [cfg.fixtures] : []).map(at), // one or more files, merged
     expectations: at(cfg.expectations || 'who-moves/expectations.json'),
     flags: Array.isArray(cfg.flags) && cfg.flags.length ? cfg.flags : null, // null = every flag in the snapshot
     work: path.join(dir, '.who-moves'),
@@ -176,23 +179,32 @@ function loadSnapshot(file, flags) {
   return { sha256: sha(buf), names, selected: flags };
 }
 
-function loadFixtures(file) {
-  if (!file || !fs.existsSync(file)) throw new Inconclusive('fixtures file is missing');
+function readFixtureFile(file) {
+  if (!fs.existsSync(file)) throw new Inconclusive(`fixtures file is missing: ${path.basename(file)}`);
   let list;
   try {
     list = JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch {
-    throw new Inconclusive('fixtures file is not valid JSON');
+    throw new Inconclusive(`fixtures file is not valid JSON: ${path.basename(file)}`);
   }
-  if (!Array.isArray(list) || list.length === 0) throw new Inconclusive('no fixtures: add at least one synthetic identity');
-  const ids = new Set();
-  for (const f of list) {
-    if (!f || typeof f.id !== 'string' || !f.id) throw new Inconclusive('every fixture needs a string "id"');
-    if (f.id.startsWith('@')) throw new Inconclusive(`fixture id ${f.id}: ids starting with @ are reserved (${ENV_ROW} is the environment-level row)`);
-    if (ids.has(f.id)) throw new Inconclusive(`duplicate fixture id: ${f.id}`);
-    ids.add(f.id);
-    if (f.traits && typeof f.traits !== 'object') throw new Inconclusive(`fixture ${f.id}: "traits" must be an object`);
-  }
+  if (!Array.isArray(list)) throw new Inconclusive(`fixtures file must be a JSON list: ${path.basename(file)}`);
+  return list;
+}
+
+function loadFixtures(files) {
+  if (!files.length) throw new Inconclusive('no fixtures file configured: set "fixtures" in the config (run `fixtures --out` to generate one)');
+  const list = [];
+  const from = new Map();
+  for (const file of files)
+    for (const f of readFixtureFile(file)) {
+      if (!f || typeof f.id !== 'string' || !f.id) throw new Inconclusive('every fixture needs a string "id"');
+      if (f.id.startsWith('@')) throw new Inconclusive(`fixture id ${f.id}: ids starting with @ are reserved (${ENV_ROW} is the environment-level row)`);
+      if (from.has(f.id)) throw new Inconclusive(`duplicate fixture id: ${f.id} (${[from.get(f.id), path.basename(file)].join(' and ')})`);
+      from.set(f.id, path.basename(file));
+      if (f.traits && typeof f.traits !== 'object') throw new Inconclusive(`fixture ${f.id}: "traits" must be an object`);
+      list.push({ id: f.id, traits: f.traits || {} });
+    }
+  if (list.length === 0) throw new Inconclusive('no fixtures: add at least one synthetic identity');
   return { list, sha256: sha(JSON.stringify(list)) };
 }
 
@@ -248,22 +260,27 @@ function evaluate(entry, snapshot, fixtures, flags) {
   return out;
 }
 
+function resolveSnapshot(cfg, opts) {
+  if (opts.snapshot) return path.resolve(opts.snapshot);
+  if (!opts['snapshot-ref']) return cfg.snapshot;
+  if (!cfg.snapshot) throw new Inconclusive('--snapshot-ref needs "snapshot" in the config');
+  // The committed snapshot as it was at a given ref (e.g. the PR head), not the working tree.
+  const prefix = git(['rev-parse', '--show-prefix'], cfg.dir).trim();
+  const rel = path.posix.join(prefix, path.relative(cfg.dir, cfg.snapshot).split(path.sep).join('/'));
+  const text = git(['show', `${opts['snapshot-ref']}:${rel}`], cfg.dir);
+  fs.mkdirSync(cfg.work, { recursive: true });
+  const file = path.join(cfg.work, 'snapshot-at-ref.json');
+  fs.writeFileSync(file, text);
+  return file;
+}
+
 function replayCore(cfg, opts) {
   const base = opts.base || process.env.WHO_MOVES_BASE;
   const head = opts.head || process.env.WHO_MOVES_HEAD;
   const versions = versionsFor(cfg, base, head);
   // Same SDK on both sides: no evaluation can differ, so don't install or replay anything.
   if (!versions.changed) return { noChange: versions };
-  let snapFile = opts.snapshot ? path.resolve(opts.snapshot) : cfg.snapshot;
-  if (opts['snapshot-ref']) {
-    // The committed snapshot as it was at a given ref (e.g. the PR head), not the working tree.
-    const prefix = git(['rev-parse', '--show-prefix'], cfg.dir).trim();
-    const rel = path.posix.join(prefix, path.relative(cfg.dir, cfg.snapshot).split(path.sep).join('/'));
-    const text = git(['show', `${opts['snapshot-ref']}:${rel}`], cfg.dir);
-    fs.mkdirSync(cfg.work, { recursive: true });
-    snapFile = path.join(cfg.work, 'snapshot-at-ref.json');
-    fs.writeFileSync(snapFile, text);
-  }
+  const snapFile = resolveSnapshot(cfg, opts);
   const cliFlags = typeof opts.flags === 'string' ? opts.flags.split(',').map((s) => s.trim()).filter(Boolean) : null;
   if (opts.flags !== undefined && !(cliFlags && cliFlags.length)) throw new Usage('--flags needs a comma-separated list of flag names');
   const flagsMode = cliFlags ? 'cli' : cfg.flags ? 'config' : 'all';
@@ -440,6 +457,46 @@ function cmdPrepare(opts) {
   const v = versionsFor(cfg, opts.base || process.env.WHO_MOVES_BASE, opts.head || process.env.WHO_MOVES_HEAD);
   const installed = [v.before, v.after].map((s) => path.relative(cfg.dir, ensureSdk(cfg, s.package, s.version, false)));
   emit({ state: 'ok', summary: `installed ${v.before.package} ${v.before.version} and ${v.after.version}`, installed }, EXIT.ok, `prepared ${installed.join(', ')}`);
+}
+
+function cmdFixtures(opts) {
+  const cfg = loadConfig(opts.config);
+  const dry = Boolean(opts['dry-run']);
+  if (!dry && (!opts.out || opts.out === true)) throw new Usage('fixtures needs --out <file> (or --dry-run to print coverage only)');
+  const out = dry ? null : path.resolve(String(opts.out));
+  const snapFile = resolveSnapshot(cfg, opts);
+  loadSnapshot(snapFile, null);
+  const doc = JSON.parse(fs.readFileSync(snapFile, 'utf8'));
+  const includeOverrides = Boolean(opts['include-overrides']);
+  const { fixtures, coverage } = generateFixtures(doc, { includeOverrides });
+  // Ids the human already wrote win: never generate a second fixture with the same id.
+  const own = new Set();
+  for (const file of cfg.fixtures) if (fs.existsSync(file) && (!out || !fs.existsSync(out) || fs.realpathSync(file) !== fs.realpathSync(out))) for (const f of readFixtureFile(file)) f && own.add(f.id);
+  const fresh = fixtures.filter((f) => !own.has(f.id));
+  if (out) {
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, JSON.stringify(fresh, null, 2) + '\n');
+  }
+  const c = coverage.conditions;
+  const real = (p) => (fs.existsSync(p) ? fs.realpathSync(p) : path.resolve(p)); // macOS: /var is /private/var
+  const rel = out ? path.relative(real(cfg.dir), real(out)) : null;
+  const listed = out && cfg.fixtures.some((f) => real(f) === real(out));
+  const notes = [
+    `${dry ? 'would generate' : 'generated'} ${fresh.length} fixtures for ${coverage.segments_with_overrides} segment(s) that override flags: ${c.covered} of ${c.total} conditions covered${c.sampled ? `, ${c.sampled} percentage split(s) sampled` : ''}${c.not_generated ? `, ${c.not_generated} not generated (see gaps)` : ''}.`,
+    coverage.identity_overrides.count && !includeOverrides
+      ? `${coverage.identity_overrides.count} identity override(s) left out: their identifiers can be real customers. Pass --include-overrides to add them (the file then contains those identifiers).`
+      : '',
+    fresh.length ? 'Trait values come from your segment rules; read the file before committing it.' : '',
+    rel && !listed ? `Add "${rel}" to "fixtures" in ${path.basename(cfg.path)} to use it.` : '',
+  ].filter(Boolean);
+  const summary = notes.join(' ');
+  const payload = { state: 'ok', summary, ...(out ? { file: path.relative(process.cwd(), out) } : {}), fixtures: fresh.length, kept_from_your_files: fixtures.length - fresh.length, coverage: { ...coverage, gaps: coverage.gaps.slice(0, 20) } };
+  const text = [
+    ...capped(fresh.map((f) => `  ${f.id.padEnd(40)} ${f.covers}`), payload.file || 'the generated list'),
+    ...coverage.gaps.slice(0, LIST_LIMIT).map((g) => `  not generated: ${g.segment}: ${g.condition} (${g.why})`),
+    summary,
+  ].join('\n');
+  emit(payload, EXIT.ok, text);
 }
 
 function cmdCapture(opts) {
@@ -628,7 +685,7 @@ const { cmd, opts } = (() => {
   }
 })();
 FORMAT = opts.format === 'text' ? 'text' : 'json';
-const handlers = { versions: cmdVersions, prepare: cmdPrepare, capture: cmdCapture, replay: cmdReplay, decide: cmdDecide, check: cmdCheck };
+const handlers = { versions: cmdVersions, prepare: cmdPrepare, capture: cmdCapture, fixtures: cmdFixtures, replay: cmdReplay, decide: cmdDecide, check: cmdCheck };
 try {
   if (!handlers[cmd]) throw new Usage(`unknown command "${cmd ?? ''}". Commands: ${Object.keys(handlers).join(', ')}`);
   handlers[cmd](opts);

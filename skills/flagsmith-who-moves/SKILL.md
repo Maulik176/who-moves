@@ -28,8 +28,9 @@ snapshot or the evidence file into the conversation.
 
 ## Steps
 1. **Find the config.** The app needs `who-moves.json` (lockfile, snapshot, fixtures, expectations, flags);
-   see [references/config.md](references/config.md). If missing, create it with the human's flag names
-   and synthetic fixtures; ask for traits you can't infer.
+   see [references/config.md](references/config.md). If missing, create it. For fixtures, generate them:
+   `node W fixtures --config <cfg> --out who-moves/fixtures.generated.json`, add that file to `fixtures`,
+   and tell the human about any `coverage.gaps`. Never add `--include-overrides` unless the human asks.
 2. **Versions.** `node W versions --config <cfg> --base <base ref> --head <head ref>`.
    For a GitHub PR: base = the PR's base branch commit, head = its head (`gh pr view N --json baseRefOid,headRefOid`).
    If the SDK did not change, say so and stop: `replay`/`check` would only print `no_sdk_change` (exit 0).

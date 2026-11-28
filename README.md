@@ -36,6 +36,7 @@ CI (no network, no credentials) ──► passed | review required | inconclusiv
 - **Discovery via git:** versions come from both lockfiles (`git show <ref>:package-lock.json`), including npm aliases and lockfile v1–v3. Supports `flagsmith-nodejs` (≤ 8.x) and `@flagsmith/nodejs` (9.x+).
 - **One capture, two SDKs:** the Flagsmith CLI exports the environment document once; both pinned SDKs evaluate those same bytes through their public offline API (`offlineMode` + `LocalFileHandler`).
 - **Presence before value:** both SDKs return a default `enabled: false` for a flag that doesn't exist, which looks like a real "off". Who Moves? checks `allFlags()` first and reports `MISSING` as inconclusive, never as off.
+- **Fixtures from your rules:** `fixtures --out FILE` derives synthetic identities from each segment that overrides a flag (every supported operator, including semver, `IN`, `MODULO` and simple regexes), so the "only one condition is true" identities that expose rule-combination changes exist without anyone writing them. From the upgrade PR's snapshot it produces the same four shapes as the hand-written demo fixtures, and finds the same two moves.
 - **Every flag, plus the environment itself:** with no `flags` in the config, every flag in the snapshot is compared (`--flags a,b` narrows a run). Each fixture is evaluated with `getIdentityFlags`, and one extra row, `@environment`, with `getEnvironmentFlags`, so a changed environment default shows up too.
 - **A crash is an observation:** if the old SDK throws and the new one serves `ON`, that's a move (`ERROR -> ON`) the release owner can accept; the SDK's error and its cause are kept in the evidence. If the *new* SDK throws, `check` fails and `decide` refuses to accept it. Real case: `flagsmith-nodejs` 8.1.0 throws for every evaluation of a document with a multivariate identity override ("Do not know how to serialize a BigInt"); 8.1.1 fixed it ([#279](https://github.com/Flagsmith/flagsmith-nodejs-client/pull/279)).
 - **No SDK change, nothing to do:** if both refs pin the same SDK version, `replay` and `check` exit `0` with `no_sdk_change` without installing anything, so the gate can run on every PR.
@@ -111,7 +112,11 @@ Verified on self-hosted Flagsmith 2.290.0: the live export reproduces the same 4
 ## Use it in your app
 
 1. Copy `skills/flagsmith-who-moves` into your repo's `.claude/skills/` (Claude Code) or point any Agent Skills client at it.
-2. Add `who-moves.json` next to `package.json` ([reference](skills/flagsmith-who-moves/references/config.md)), a synthetic `fixtures.json`, and a snapshot (synthetic for CI, or a private live capture).
+2. Add `who-moves.json` next to `package.json` ([reference](skills/flagsmith-who-moves/references/config.md)) and a snapshot (synthetic for CI, or a private live capture). For fixtures, generate them from your segment rules and add any customers you care about by hand:
+   ```bash
+   node .claude/skills/flagsmith-who-moves/scripts/who-moves.mjs fixtures --config who-moves.json --out who-moves/fixtures.generated.json --format text
+   ```
+   For every segment that overrides a flag it writes one identity per condition ("only this condition"), one that meets all of them, and one with no traits, and reports which conditions it couldn't satisfy (an unusual regex, a non-trait property) instead of guessing. Identity-override identifiers are left out unless you pass `--include-overrides`, since in a live capture they can be real customers. `"fixtures"` in the config can list several files.
 3. Ask in plain words: *"Review this PR's Flagsmith SDK upgrade against our staging rules. Which test customers would see a different feature?"*
 4. Commit `who-moves/expectations.json`; add the [CI step](skills/flagsmith-who-moves/references/ci.md).
 
