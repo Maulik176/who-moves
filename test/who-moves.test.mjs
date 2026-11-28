@@ -40,7 +40,7 @@ function makeApp({ doc, fixtures, flags, lockBase = LOCK_810, lockHead = LOCK_81
   const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'ignore' });
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 'test@example.com');
-  git('config', 'user.name', 'test');
+  git('config', 'user.name', 'test'); git('config', 'commit.gpgsign', 'false'); git('config', 'tag.gpgsign', 'false');
   fs.writeFileSync(path.join(dir, 'package-lock.json'), lockBase);
   git('add', '-A'); git('commit', '-q', '-m', 'base'); git('tag', 'pr-base');
   fs.writeFileSync(path.join(dir, 'package-lock.json'), lockHead);
@@ -470,7 +470,7 @@ test('fixtures: --out is required, ids you wrote win, duplicates across files ar
 function makeLockApp({ base, head, appDir = '.', doc = canonical(), fixtures = FOUR, flags = ['editor_beta'] }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'who-moves-lock-'));
   const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'ignore' });
-  git('init', '-q', '-b', 'main'); git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'test');
+  git('init', '-q', '-b', 'main'); git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'test'); git('config', 'commit.gpgsign', 'false'); git('config', 'tag.gpgsign', 'false');
   const write = (files) => { for (const [f, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); } };
   write(base); git('add', '-A'); git('commit', '-q', '-m', 'base'); git('tag', 'pr-base');
   write(head); git('add', '-A'); git('commit', '-q', '-m', 'head'); git('tag', 'pr-head');
@@ -553,4 +553,24 @@ test('a local SDK checkout (maintainers): labelled +local, and its review does n
   assert.ok(published.json.failing.every((f) => f.status === 'stale_review'), published.out);
   const notSdk = run(dir, 'replay', ['--after-sdk', path.join(ROOT, 'examples/editor-app')]);
   assert.equal(notSdk.code, 3);
+});
+
+// ---- CLI contract ----
+
+test('CLI: --help per command, --version, misspelled options and bad values are usage errors', () => {
+  const cli = (...a) => spawnSync(process.execPath, [TOOL, ...a], { encoding: 'utf8' });
+  const top = cli('--help');
+  assert.equal(top.status, 0);
+  for (const c of ['versions', 'prepare', 'capture', 'fixtures', 'replay', 'decide', 'check']) assert.match(top.stdout, new RegExp(`^  ${c} `, 'm'));
+  const sub = cli('check', '--help');
+  assert.equal(sub.status, 0);
+  assert.match(sub.stdout, /--before-sdk/);
+  assert.ok(!/--reason/.test(sub.stdout), 'only the options of that command');
+  assert.match(cli('help', 'decide').stdout, /--reason/);
+  assert.match(cli('--version').stdout, /^\d+\.\d+\.\d+/);
+  const typo = cli('replay', '--config', 'x.json', '--snapshotref', 'HEAD');
+  assert.equal(typo.status, 1);
+  assert.match(JSON.parse(typo.stdout).error, /unknown option for replay: --snapshotref/);
+  assert.equal(cli('replay', '--config', 'x.json', '--format', 'yaml').status, 1);
+  assert.equal(cli('deploy').status, 1);
 });
