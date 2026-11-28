@@ -1,0 +1,36 @@
+[
+  {
+    "id": "no-traits",
+    "traits": {},
+    "covers": "an identity with no traits"
+  },
+  {
+    "id": "high_value_buyers.cart_total=201",
+    "traits": {
+      "cart_total": 201
+    },
+    "covers": "high_value_buyers: only cart_total GREATER_THAN 200"
+  },
+  {
+    "id": "high_value_buyers.plan=pro",
+    "traits": {
+      "plan": "pro"
+    },
+    "covers": "high_value_buyers: only plan IN pro,enterprise"
+  },
+  {
+    "id": "high_value_buyers.all",
+    "traits": {
+      "cart_total": 201,
+      "plan": "pro"
+    },
+    "covers": "high_value_buyers: every condition at once"
+  },
+  {
+    "id": "india_footer.country=IN",
+    "traits": {
+      "country": "IN"
+    },
+    "covers": "india_footer: only country EQUAL IN"
+  }
+]

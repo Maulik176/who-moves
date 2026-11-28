@@ -1,0 +1,5 @@
+{
+  "snapshot": "flagsmith/staging.json",
+  "fixtures": ["who-moves/fixtures.generated.json"],
+  "expectations": "who-moves/expectations.json"
+}

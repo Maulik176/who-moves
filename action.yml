@@ -1,0 +1,104 @@
+name: Who Moves?
+description: On a PR that changes the Flagsmith SDK, replay your environment document through the old and new SDK and fail on outcomes nobody reviewed.
+author: Maulik Ranadive
+branding:
+  icon: users
+  color: blue
+
+inputs:
+  config:
+    description: Path to who-moves.json, relative to the repository root.
+    required: true
+  base:
+    description: Ref or SHA whose lockfile gives the "before" SDK. Defaults to the PR base (or the commit before a push).
+    required: false
+    default: ''
+  head:
+    description: Ref or SHA whose lockfile gives the "after" SDK. Defaults to the PR head (or the pushed commit).
+    required: false
+    default: ''
+  snapshot:
+    description: Environment document to replay instead of the config's "snapshot" (for example a capture restored from a secret).
+    required: false
+    default: ''
+  comment:
+    description: Post (and keep updating) one PR comment with the result. Needs `pull-requests write`.
+    required: false
+    default: 'true'
+  token:
+    description: Token used to comment.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  state:
+    description: passed, no_sdk_change, review_required or inconclusive.
+    value: ${{ steps.check.outputs.state }}
+  exit-code:
+    description: 0 passed or nothing to check · 2 review required · 3 inconclusive.
+    value: ${{ steps.check.outputs.exit-code }}
+  markdown:
+    description: Path to the Markdown report.
+    value: ${{ steps.check.outputs.markdown }}
+  junit:
+    description: Path to the JUnit XML report.
+    value: ${{ steps.check.outputs.junit }}
+
+runs:
+  using: composite
+  steps:
+    - name: Who Moves? check
+      id: check
+      shell: bash
+      env:
+        WM_TOOL: ${{ github.action_path }}/skills/flagsmith-who-moves/scripts/who-moves.mjs
+        WM_CONFIG: ${{ inputs.config }}
+        WM_BASE: ${{ inputs.base || github.event.pull_request.base.sha || github.event.before }}
+        WM_HEAD: ${{ inputs.head || github.event.pull_request.head.sha || github.sha }}
+        WM_SNAPSHOT: ${{ inputs.snapshot }}
+      run: |
+        set -uo pipefail
+        out="$RUNNER_TEMP/who-moves"; mkdir -p "$out"
+        if ! git cat-file -e "$WM_BASE^{commit}" 2>/dev/null; then
+          echo "::error title=Who Moves?::base $WM_BASE is not in this checkout. Use actions/checkout with fetch-depth: 0."
+          exit 3
+        fi
+        args=(check --config "$WM_CONFIG" --base "$WM_BASE" --head "$WM_HEAD" --markdown "$out/report.md" --junit "$out/report.xml")
+        [ -n "$WM_SNAPSHOT" ] && args+=(--snapshot "$WM_SNAPSHOT")
+        # SDKs are installed with credentials stripped; evaluation itself blocks all network access.
+        node "$WM_TOOL" "${args[@]}" > "$out/result.json"
+        code=$?
+        state="$(node -e 'try{process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).state||"inconclusive")}catch{process.stdout.write("inconclusive")}' "$out/result.json")"
+        if [ ! -s "$out/report.md" ]; then
+          node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log("<!-- who-moves-report -->\n### ⚠️ Who Moves? · "+(j.state||"inconclusive")+"\n\n"+(j.reason||j.error||j.summary||""))' "$out/result.json" > "$out/report.md"
+        fi
+        cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
+        {
+          echo "state=$state"
+          echo "exit-code=$code"
+          echo "markdown=$out/report.md"
+          echo "junit=$out/report.xml"
+        } >> "$GITHUB_OUTPUT"
+        echo "Who Moves?: $state (exit $code)"
+
+    - name: Comment on the pull request
+      if: always() && inputs.comment == 'true' && github.event_name == 'pull_request' && steps.check.outputs.state != 'no_sdk_change' && steps.check.outputs.state != ''
+      shell: bash
+      continue-on-error: true # read-only tokens (fork PRs) can't comment; the job summary still has the report
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: ${{ github.repository }}
+        PR: ${{ github.event.pull_request.number }}
+        REPORT: ${{ steps.check.outputs.markdown }}
+      run: |
+        set -euo pipefail
+        id="$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[] | select(.body | startswith("<!-- who-moves-report -->")) | .id' | head -n 1)"
+        if [ -n "$id" ]; then gh api -X PATCH "repos/$REPO/issues/comments/$id" -F "body=@$REPORT" > /dev/null; echo "updated comment $id"
+        else gh api -X POST "repos/$REPO/issues/$PR/comments" -F "body=@$REPORT" > /dev/null; echo "posted comment"; fi
+
+    - name: Result
+      if: always()
+      shell: bash
+      env:
+        CODE: ${{ steps.check.outputs.exit-code }}
+      run: exit "${CODE:-3}"

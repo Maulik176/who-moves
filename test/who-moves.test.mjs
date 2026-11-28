@@ -574,3 +574,48 @@ test('CLI: --help per command, --version, misspelled options and bad values are 
   assert.equal(cli('replay', '--config', 'x.json', '--format', 'yaml').status, 1);
   assert.equal(cli('deploy').status, 1);
 });
+
+// ---- reports: Markdown (PR comment) and JUnit ----
+
+test('check writes a Markdown PR comment and JUnit XML naming the failing pair', () => {
+  const dir = makeApp({ doc: canonical(), fixtures: FOUR, flags: ['editor_beta'] });
+  run(dir, 'replay');
+  decideAll(dir, 'editor_beta', CANONICAL_DECISIONS);
+  const md = path.join(dir, 'out/report.md');
+  const xmlFile = path.join(dir, 'out/report.xml');
+  const r = run(dir, 'check', ['--markdown', md, '--junit', xmlFile]);
+  assert.equal(r.code, 2);
+  const text = fs.readFileSync(md, 'utf8');
+  assert.ok(text.startsWith('<!-- who-moves-report -->'), 'marker lets the action update one comment');
+  assert.match(text, /### ❌ Who Moves\? · flagsmith-nodejs 8\.1\.0 -> 8\.1\.1 · review required/);
+  assert.match(text, /\| waitlist-only \| editor_beta \| OFF \("offline-value"\) \| ON \("segment_override"\) \| ❌ differs from the decision/);
+  assert.match(text, /<details><summary>4 other checks<\/summary>/);
+  const xml = fs.readFileSync(xmlFile, 'utf8');
+  assert.match(xml, /<testsuites name="who-moves" tests="5" failures="1" errors="0">/);
+  assert.match(xml, /<testcase classname="editor_beta" name="waitlist-only"><failure type="unmet" message="is ON \(&quot;segment_override&quot;\), reviewer expects OFF \(held\)">/);
+});
+
+test('reports for replay, an inconclusive check and no SDK change', () => {
+  const dir = makeApp({ doc: canonical(), fixtures: FOUR, flags: ['editor_beta'] });
+  const md = path.join(dir, 'r.md');
+  run(dir, 'replay', ['--markdown', md]);
+  assert.match(fs.readFileSync(md, 'utf8'), /\| school-only \| editor_beta \| OFF \("offline-value"\) \| ON \("segment_override"\) \| moved/);
+  decideAll(dir, 'editor_beta', CANONICAL_DECISIONS);
+  fs.writeFileSync(path.join(dir, 'who-moves/fixtures.json'), JSON.stringify(FOUR.filter((f) => f.id !== 'waitlist-only')));
+  const xmlFile = path.join(dir, 'r.xml');
+  assert.equal(run(dir, 'check', ['--junit', xmlFile]).code, 3);
+  assert.match(fs.readFileSync(xmlFile, 'utf8'), /errors="1"/);
+  const same = makeApp({ doc: canonical(), fixtures: FOUR, flags: ['editor_beta'], lockBase: LOCK_811, lockHead: LOCK_811 });
+  run(same, 'check', ['--markdown', path.join(same, 'n.md')]);
+  assert.match(fs.readFileSync(path.join(same, 'n.md'), 'utf8'), /✅ Who Moves\? · flagsmith-nodejs 8\.1\.1 · no sdk change/);
+});
+
+test('large runs keep the PR comment bounded', () => {
+  const flags = Array.from({ length: 30 }, (_, i) => ({ ...fstate(`flag_${i}`, 100 + i, false, null), featurestate_uuid: `00000000-0000-4000-8000-${String(100 + i).padStart(12, '0')}` }));
+  const dir = makeApp({ doc: documentWith({ flags, segments: [] }), fixtures: FOUR });
+  const md = path.join(dir, 'r.md');
+  run(dir, 'check', ['--markdown', md]);
+  const text = fs.readFileSync(md, 'utf8');
+  assert.match(text, /100 more rows in the evidence file/);
+  assert.ok(text.length < 12000, `comment is ${text.length} chars`);
+});

@@ -27,6 +27,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { generateFixtures } from './generate.mjs';
 import { LOCKFILES, SUPPORTED, lockKind, sdkFromLockfile } from './lockfiles.mjs';
+import { toJUnit, toMarkdown } from './report.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EXIT = { ok: 0, usage: 1, review: 2, inconclusive: 3 };
@@ -395,7 +396,13 @@ function replayCore(cfg, opts) {
 const isEnv = (r) => r.fixture === ENV_ROW;
 const crashed = (r) => Boolean(r.after && r.after.error); // the new SDK threw for this row
 const moved = (r) => r.changed && !crashed(r);
-const col = (r) => `${r.fixture.padEnd(16)} ${r.flag.padEnd(14)}`;
+// Column widths follow the longest fixture id and flag name in the run (bounded), so rows stay aligned.
+const W = { fixture: 16, flag: 14 };
+function fitColumns(rows) {
+  W.fixture = Math.min(40, Math.max(16, ...rows.map((r) => r.fixture.length)));
+  W.flag = Math.min(32, Math.max(14, ...rows.map((r) => r.flag.length)));
+}
+const col = (r) => `${r.fixture.padEnd(W.fixture)} ${r.flag.padEnd(W.flag)}`;
 function names(ids, max = 5) {
   const shown = ids.slice(0, max);
   if (ids.length > max) return `${shown.join(', ')} and ${ids.length - max} more`;
@@ -591,16 +598,32 @@ function cmdCapture(opts) {
   emit(meta, EXIT.ok, `captured ${meta.flags} flags, ${meta.segments} segments from ${env} -> ${out} (sha256 ${meta.sha256}); keep this file private`);
 }
 
+// --markdown / --junit: the same result as a PR comment or a CI test report, written next to stdout.
+function writeReports(opts, { state, summary, sdk, rows, replay, notes }) {
+  const write = (file, text) => {
+    fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+    fs.writeFileSync(file, text);
+  };
+  if (typeof opts.markdown === 'string') write(opts.markdown, toMarkdown({ title: 'Who Moves?', state, summary, sdkLine: sdk, rows, notes, replay }));
+  if (typeof opts.junit === 'string') write(opts.junit, toJUnit({ suite: `who-moves ${sdk}`, state, summary, rows }));
+}
+const rowView = (r, status, why) => ({ fixture: r.fixture, flag: r.flag, before: show(r.before), after: crashed(r) ? `ERROR: ${r.after_error}` : show(r.after), status, why });
+
 function emitNoSdkChange(v) {
   const summary = `nothing to check: ${v.before.package} is ${v.before.label} at both ${sideRef(v.before)} and ${sideRef(v.after)}`;
   emit({ state: 'no_sdk_change', summary, sdk: `${v.before.package} ${v.before.label}`, lockfile: v.lockfile }, EXIT.ok, summary);
+}
+function noSdkChange(opts, v) {
+  writeReports(opts, { state: 'no_sdk_change', summary: `nothing to check: ${v.before.package} is ${v.before.label} at both refs`, sdk: `${v.before.package} ${v.before.label}`, rows: [] });
+  emitNoSdkChange(v);
 }
 
 function cmdReplay(opts) {
   const cfg = loadConfig(opts.config);
   const res = replayCore(cfg, opts);
-  if (res.noChange) return emitNoSdkChange(res.noChange);
+  if (res.noChange) return noSdkChange(opts, res.noChange);
   const { report, reportPath } = res;
+  fitColumns(report.rows);
   const evidence = path.relative(process.cwd(), reportPath);
   const changed = report.rows.filter(moved);
   const errors = report.rows.filter(crashed);
@@ -633,6 +656,13 @@ function cmdReplay(opts) {
     ...(report.rows.length <= SMALL_RUN ? unchanged.map((r) => `  unchanged ${col(r)} ${show(r.after)}`) : [`  ${unchanged.length} unchanged checks (every row: ${evidence})`]),
     summary,
   ].join('\n');
+  writeReports(opts, {
+    state: payload.state,
+    summary,
+    sdk: payload.sdk,
+    rows: report.rows.map((r) => rowView(r, crashed(r) ? 'error' : r.changed ? 'moved' : 'unchanged', crashed(r) ? r.after_error : r.reason_after)),
+    notes: changed.length ? ['Ask the release owner, for each moved row, whether to keep the new outcome or hold the old one, then record it with `decide`.'] : [],
+  });
   emit(payload, EXIT.ok, text);
 }
 
@@ -678,11 +708,12 @@ const LABEL = { met: 'ok  ', control: 'ok  ', unmet: 'FAIL', unreviewed: 'FAIL',
 function cmdCheck(opts) {
   const cfg = loadConfig(opts.config);
   const res = replayCore(cfg, opts);
-  if (res.noChange) return emitNoSdkChange(res.noChange);
+  if (res.noChange) return noSdkChange(opts, res.noChange);
   const { report, reportPath } = res;
   const evidence = path.relative(process.cwd(), reportPath);
   const exp = loadExpectations(cfg.expectations);
   const results = evaluateExpectations(report, exp);
+  fitColumns(report.rows);
   const bad = results.filter((r) => FAILING.includes(r.status));
   const header = `Who Moves? check · ${sdkLine(report.sdk)} · snapshot ${short(report.snapshot.sha256)} · ${report.fixtures.count} fixtures + ${ENV_ROW} · ${flagsLabel(report)}`;
 
@@ -699,10 +730,17 @@ function cmdCheck(opts) {
     };
     const text = [
       header,
-      ...capped(lost.map((m) => `  MISSING ${m.fixture.padEnd(16)} ${m.flag.padEnd(14)} reviewed (${m.decision}) but not evaluated: ${m.why}`), evidence),
+      ...capped(lost.map((m) => `  MISSING ${col(m)} reviewed (${m.decision}) but not evaluated: ${m.why}`), evidence),
       `RESULT: ${summary}`,
       `replay: ${payload.replay}`,
     ].join('\n');
+    writeReports(opts, {
+      state: 'inconclusive',
+      summary,
+      sdk: sdkLine(report.sdk),
+      rows: [...lost.map((m) => ({ fixture: m.fixture, flag: m.flag, before: '', after: 'not evaluated', status: 'unmet', why: `reviewed (${m.decision}) but ${m.why}` })), ...results.map((r) => rowView(r, r.status, r.why))],
+      replay: payload.replay,
+    });
     emit(payload, EXIT.inconclusive, text);
   }
   const state = bad.length ? 'review_required' : 'passed';
@@ -731,6 +769,16 @@ function cmdCheck(opts) {
       ? results.map(line)
       : [...capped(bad.map(line), evidence), ...capped(met.map(line), evidence), `  ok   ${controls.length} unchanged controls (every row: ${evidence})`];
   const text = [header, ...rows, `RESULT: ${summary}`, `replay: ${payload.replay}`].join('\n');
+  writeReports(opts, {
+    state,
+    summary,
+    sdk: payload.sdk,
+    rows: results.map((r) => rowView(r, r.status, r.status === 'met' ? r.expectation.decision : r.why)),
+    replay: payload.replay,
+    notes: bad.length
+      ? ['To clear a ❌: record the release owner\'s decision with `decide` (an unreviewed move), or correct the targeting or the app so the delivered outcome matches the decision. Never edit `expectations.json` by hand to make it pass.']
+      : [],
+  });
   emit(payload, state === 'passed' ? EXIT.ok : EXIT.review, text);
 }
 
@@ -758,6 +806,8 @@ const OPT = {
   value: 'V        also require this value',
   reason: 'TEXT     the reviewer\'s own words (required)',
   reviewer: 'NAME     who decided',
+  markdown: 'FILE     also write the result as Markdown (PR comment / job summary)',
+  junit: 'FILE     also write the result as JUnit XML (one test case per fixture x flag)',
   help: '         show this help',
 };
 const SIDES = ['config', 'base', 'head', 'before-sdk', 'after-sdk'];
@@ -767,9 +817,9 @@ const COMMANDS = {
   prepare: { about: 'Install both pinned SDKs into .who-moves/sdk (needs the npm registry). Run once before --offline.', opts: SIDES },
   capture: { about: 'Read-only export of one environment with `flagsmith environment document`; written chmod 600. Keep it private.', opts: ['environment', 'out'] },
   fixtures: { about: 'Generate synthetic fixtures from the snapshot\'s segment rules, with a coverage report.', opts: ['config', ...SNAP, 'out', 'include-overrides', 'dry-run'] },
-  replay: { about: 'Evaluate every fixture x flag (plus @environment) on both SDKs, offline, and show who moves.', opts: [...SIDES, ...SNAP, 'flags', 'offline'] },
+  replay: { about: 'Evaluate every fixture x flag (plus @environment) on both SDKs, offline, and show who moves.', opts: [...SIDES, ...SNAP, 'flags', 'offline', 'markdown', 'junit'] },
   decide: { about: 'Record ONE human decision for a fixture x flag from the last replay. Never decide for the human.', opts: ['config', 'fixture', 'flag', 'expect', 'value', 'reason', 'reviewer'] },
-  check: { about: 'Replay, then enforce the recorded decisions. The CI entry point.', opts: [...SIDES, ...SNAP, 'flags', 'offline'] },
+  check: { about: 'Replay, then enforce the recorded decisions. The CI entry point.', opts: [...SIDES, ...SNAP, 'flags', 'offline', 'markdown', 'junit'] },
 };
 const EXITS = 'Exit codes: 0 passed/ok · 1 usage error · 2 review required · 3 inconclusive (a promised check could not run).';
 
