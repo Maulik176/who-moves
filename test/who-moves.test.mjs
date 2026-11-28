@@ -13,6 +13,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TOOL = path.join(ROOT, 'skills/flagsmith-who-moves/scripts/who-moves.mjs');
 const EVAL = path.join(ROOT, 'skills/flagsmith-who-moves/scripts/evaluate.cjs');
 const SDK_CACHE = path.join(ROOT, 'examples/editor-app/.who-moves/sdk');
+if (!fs.existsSync(path.join(SDK_CACHE, 'flagsmith-nodejs@8.1.0')) || !fs.existsSync(path.join(SDK_CACHE, 'flagsmith-nodejs@8.1.1')))
+  throw new Error("The test suite runs offline against flagsmith-nodejs 8.1.0 and 8.1.1. Install them once with `npm run ci` (or `node skills/flagsmith-who-moves/scripts/who-moves.mjs prepare --config examples/editor-app/who-moves.json --base example-base --head example-head`).");
 const lockAt = (ref) => execFileSync('git', ['show', `${ref}:examples/editor-app/package-lock.json`], { cwd: ROOT, encoding: 'utf8' });
 const LOCK_810 = lockAt('example-base');
 const LOCK_811 = lockAt('example-head');
