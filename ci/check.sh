@@ -29,6 +29,8 @@ if [ -d "$ROOT/$WORK/sdk" ]; then mkdir -p "$WT/$WORK" && cp -R "$ROOT/$WORK/sdk
 
 cd "$WT"
 node "$TOOL" prepare --config "$CONFIG" --base "$BASE_SHA" --head "$HEAD_SHA" --format text
+# Keep the installed SDKs in the main checkout too: the next run and the offline test suite reuse them.
+mkdir -p "$ROOT/$WORK" && cp -R "$WT/$WORK/sdk" "$ROOT/$WORK/"
 docker image inspect "$NODE_IMAGE" >/dev/null 2>&1 || docker build -q -t "$NODE_IMAGE" "$ROOT/ci" >/dev/null
 
 # Offline gate: no network namespace, no inherited environment, read-only source.
