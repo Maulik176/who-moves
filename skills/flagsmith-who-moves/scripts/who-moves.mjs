@@ -454,9 +454,15 @@ function summarize(report) {
   return parts.join(' ');
 }
 
+// The script as the reader can type it: relative when it lives in this checkout, else the skill's own path.
+function toolPath() {
+  const rel = path.relative(process.cwd(), path.join(HERE, 'who-moves.mjs'));
+  return rel && !rel.startsWith('..') ? rel : '<skill>/scripts/who-moves.mjs';
+}
+
 const replayCommand = (cfg, report) =>
   [
-    `node ${path.relative(process.cwd(), path.join(HERE, 'who-moves.mjs')) || 'who-moves.mjs'} check`,
+    `node ${toolPath()} check`,
     `--config ${path.relative(process.cwd(), cfg.path)}`,
     ...(report.refs.base_commit ? [`--base ${report.refs.base}`] : []),
     ...(report.refs.head_commit ? [`--head ${report.refs.head}`] : []),
