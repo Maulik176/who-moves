@@ -40,6 +40,18 @@ CI (no network, no credentials) ──► passed | review required | inconclusiv
 - **Offline by construction:** the evaluator blocks sockets, DNS, `http(s)` and `fetch` and fails as inconclusive if the SDK tries; CI also runs it in `docker --network none` with an empty environment. No Flagsmith credential is ever needed after capture.
 - **Small agent output:** every command returns one JSON object (~1 KB); the full matrix stays in `.who-moves/last-report.json`.
 
+## How Flagsmith is used
+
+Flagsmith isn't a side integration here; it's the thing under test, end to end. Remove it and there's nothing to compare.
+
+| Flagsmith piece | What Who Moves? does with it |
+|---|---|
+| **Flagsmith CLI** (`flagsmith environment document`) | The only call to Flagsmith: a read-only export of the staging environment's rules, segments, overrides and values, captured once ([`capture`](skills/flagsmith-who-moves/scripts/who-moves.mjs)). |
+| **Flagsmith CLI** (`flagsmith api`) | [`setup-staging.sh`](examples/editor-app/flagsmith/setup-staging.sh) creates the demo's Staging environment, flag, nested segment and override on a disposable Flagsmith. |
+| **Flagsmith Node SDK, two versions** (`flagsmith-nodejs` 8.1.0 and 8.1.1) | Both evaluate the same environment document through the SDK's own public API: `offlineMode`, `LocalFileHandler`, `getIdentityFlags`, `allFlags` and the evaluation `reason`. |
+| **Segments, identity traits and the environment document format** | Synthetic customers are identities with traits; the segment rule is a real Flagsmith rule (2 levels: `ANY` holding two child rules), verified on self-hosted Flagsmith 2.290.0. |
+| **The SDK change itself** | [flagsmith-nodejs-client#266](https://github.com/Flagsmith/flagsmith-nodejs-client/pull/266): 8.1.1 combines child rules by their parent's type. Who Moves? turns that release note into "these two customers move; is that intended?". |
+
 ## Try it: replay from the saved synthetic snapshot (clean checkout, no Flagsmith account)
 
 Needs Node 18+, git and npm (npm downloads the two SDK versions on first run). Docker only for the network-isolated CI gate.

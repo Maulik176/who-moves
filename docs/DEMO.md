@@ -22,6 +22,13 @@ Terminal font large, one window. Optional second window: the Flagsmith dashboard
 | 2:20 | Safety + tokens | "Delete the held customer to sneak past CI? Inconclusive, not green. Replay runs with no network and no credentials. Both agents completed the review; with the skill it took about 51% fewer tokens: 416,646 versus 854,394." | `WHO_MOVES_HEAD=demo/fixture-removed npm run -s ci` |
 | 2:40 | Close | "Who Moves? Know who moves before you merge." Show the README's replay command. | n/a |
 
+## Token count of the demo run (Track 04 asks for it)
+The run shown in the video needs its own count, separate from the benchmark:
+- Recording in interactive Claude Code: when the run finishes, type `/cost` (or check the status line) and **show it on screen**, then write the numbers into `docs/BENCHMARK.md` under "Demo run".
+- Or run the agent part headless and keep the receipt:
+  `claude -p "<prompt>" --output-format json > docs/benchmark/demo-run.json`, then `--resume <session_id>` with the reviewer's answer into `demo-run-turn2.json`; sum `usage` as in BENCHMARK.md.
+- Say the number out loud in the video, and say it's one run.
+
 Rules for the recording:
 - Never show `playground/.env`, `captures/*.private.json` contents, or a real API key on screen.
 - Say "synthetic customers" at least once; never imply real customer counts.
