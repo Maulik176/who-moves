@@ -1,0 +1,14 @@
+{
+  "name": "checkout-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Second Who Moves? example: a pnpm app whose fixtures are generated from its segment rules.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "flagsmith-nodejs": "8.1.0"
+  },
+  "packageManager": "pnpm@9.15.0"
+}

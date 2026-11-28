@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   sdk-targeting:
     runs-on: ubuntu-latest
@@ -23,3 +26,21 @@ jobs:
       # the tool's own tests, also with no network
       - name: Test suite (offline)
         run: docker run --rm --network none --env-file /dev/null -v "$PWD:/repo" -w /repo who-moves-ci:1 node --test test/*.test.mjs
+
+  # The published action, used the way an app repo would: the PR's own base and head, a PR comment.
+  checkout-app:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: ./
+        with:
+          config: examples/checkout-app/who-moves.json
+

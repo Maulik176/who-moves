@@ -1,0 +1,125 @@
+{
+  "api_key": "synthetic-checkout-staging",
+  "project": {
+    "name": "checkout (synthetic)",
+    "organisation": {
+      "feature_analytics": false,
+      "name": "Test Org",
+      "id": 1,
+      "persist_trait_data": true,
+      "stop_serving_flags": false
+    },
+    "id": 1,
+    "hide_disabled_flags": false,
+    "segments": [
+      {
+        "name": "high_value_buyers",
+        "id": 21,
+        "rules": [
+          {
+            "type": "ANY",
+            "conditions": [],
+            "rules": [
+              {
+                "type": "ALL",
+                "conditions": [
+                  {
+                    "operator": "GREATER_THAN",
+                    "property_": "cart_total",
+                    "value": "200"
+                  }
+                ],
+                "rules": []
+              },
+              {
+                "type": "ALL",
+                "conditions": [
+                  {
+                    "operator": "IN",
+                    "property_": "plan",
+                    "value": "pro,enterprise"
+                  }
+                ],
+                "rules": []
+              }
+            ]
+          }
+        ],
+        "feature_states": [
+          {
+            "feature_state_value": "express",
+            "multivariate_feature_state_values": [],
+            "django_id": 9101,
+            "feature": {
+              "name": "express_checkout",
+              "type": "STANDARD",
+              "id": 11
+            },
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "name": "india_footer",
+        "id": 22,
+        "rules": [
+          {
+            "type": "ALL",
+            "conditions": [
+              {
+                "operator": "EQUAL",
+                "property_": "country",
+                "value": "IN"
+              }
+            ],
+            "rules": []
+          }
+        ],
+        "feature_states": [
+          {
+            "feature_state_value": null,
+            "multivariate_feature_state_values": [],
+            "django_id": 9102,
+            "feature": {
+              "name": "new_footer",
+              "type": "STANDARD",
+              "id": 12
+            },
+            "enabled": true
+          }
+        ]
+      }
+    ]
+  },
+  "segment_overrides": [],
+  "id": 1,
+  "feature_states": [
+    {
+      "multivariate_feature_state_values": [],
+      "feature_state_value": "standard",
+      "id": 11,
+      "featurestate_uuid": "00000000-0000-4000-8000-000000000011",
+      "feature": {
+        "name": "express_checkout",
+        "type": "STANDARD",
+        "id": 11
+      },
+      "feature_segment": null,
+      "enabled": false
+    },
+    {
+      "multivariate_feature_state_values": [],
+      "feature_state_value": null,
+      "id": 12,
+      "featurestate_uuid": "00000000-0000-4000-8000-000000000012",
+      "feature": {
+        "name": "new_footer",
+        "type": "STANDARD",
+        "id": 12
+      },
+      "feature_segment": null,
+      "enabled": false
+    }
+  ],
+  "identity_overrides": []
+}

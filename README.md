@@ -101,6 +101,17 @@ Results from a fresh clone: [docs/evidence/release-decision.md](docs/evidence/re
 
 **Where the decision persists:** [`examples/editor-app/who-moves/expectations.json`](examples/editor-app/who-moves/expectations.json), with the reviewer, reason, decision (accepted / held / control) and the SDK pair it was made for. `check` fails if any reviewed customer isn't evaluated any more.
 
+### As a GitHub Action
+Drop it into any app repo; every PR that changes the Flagsmith SDK gets one comment, kept up to date, naming who moves and which recorded decisions fail. PRs that don't touch the SDK pass at once.
+```yaml
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: Maulik176/who-moves@v1
+        with:
+          config: who-moves.json
+```
+Full workflow, permissions and outputs: [references/ci.md](skills/flagsmith-who-moves/references/ci.md). This repository runs the action on [`examples/checkout-app`](examples/checkout-app) (pnpm, generated fixtures) for every PR. `check --markdown FILE --junit FILE` writes the same report for any other CI.
+
 ### Live staging capture (optional, needs a disposable Flagsmith and an admin credential)
 This path talks to a real Flagsmith. Everything above uses only the saved synthetic snapshot. On a **disposable** Flagsmith (self-hosted or Cloud) with the CLI authenticated:
 ```bash
