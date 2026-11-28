@@ -59,6 +59,8 @@ Copy this checklist into your notes and tick it off; each step depends on the pr
 4. **Fixtures.** If the config has no fixtures file yet, generate one from the snapshot's segment rules:
    `node W fixtures --config <cfg> --out who-moves/fixtures.generated.json`, and mention any
    `coverage.gaps` (conditions it couldn't satisfy). Keep hand-written fixtures the user already has.
+   Generated fixtures hit each condition once; if a boundary matters (a threshold exactly, another case
+   or spelling of a value, a customer in two segments), add it to a second hand-written fixtures file.
 5. **Replay.** `node W replay --config <cfg> --base <b> --head <h> [--snapshot-ref <h>] --format text`.
    Report the moved rows (fixture, flag, before → after, and the segment in `why`) and one unchanged control.
 6. **Ask.** For every moved row, ask the release owner: keep the new outcome, or hold the old one? Then
@@ -69,7 +71,7 @@ Copy this checklist into your notes and tick it off; each step depends on the pr
 
    | `state` (exit) | Meaning | What to tell the user |
    |---|---|---|
-   | `passed` (0) | Every reviewed outcome is delivered | It's safe as reviewed; commit `who-moves/expectations.json` with the PR |
+   | `passed` (0) | Every reviewed outcome is delivered | It's safe as reviewed; `who-moves/expectations.json` should be committed with the PR |
    | `review_required` (2) | A move nobody reviewed, a held outcome the new SDK still changes, a review made for another SDK pair, or the new SDK throws | Name each failing row and its `why` |
    | `inconclusive` (3) | Something promised couldn't be checked (missing flag, unreadable snapshot, SDK not installed with `--offline`, a reviewed fixture or flag no longer evaluated) | Quote `reason`/`summary`; it is not a pass |
 
@@ -103,6 +105,8 @@ Copy this checklist into your notes and tick it off; each step depends on the pr
 - **Captures are private.** A live capture contains the real environment (rules, overrides, possibly
   customer identifiers). Keep it under `captures/` (git-ignored), never paste it into chat or commit it, and
   don't pass `--include-overrides` to `fixtures` unless the user asks: override identifiers can be real people.
+- **Leave commits to the user.** `decide` writes `who-moves/expectations.json`; tell the user to commit it
+  with the PR, but don't commit or push unless they ask. It's their review record.
 - **Nothing here writes to Flagsmith.** `capture` is the only Flagsmith call and it's a read. Never change
   flags or segments to make a review pass.
 - **Offline runs.** `check --offline` (CI) never installs; run `prepare` first or it's inconclusive.
