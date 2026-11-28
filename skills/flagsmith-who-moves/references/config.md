@@ -16,7 +16,7 @@ Put it next to the app's `package.json`. Paths are relative to this file.
 |---|---|
 | `lockfile` | npm lockfile (v1, v2 or v3) that pins the Flagsmith Node SDK. Read at both git refs with `git show`. |
 | `snapshot` | A Flagsmith environment document (`flagsmith environment document <env>`). Use a synthetic one for CI; pass a private live capture with `--snapshot`, or `--snapshot-ref <ref>` to use the file as committed at a git ref. |
-| `fixtures` | Synthetic customers: `[{"id": "school-only", "traits": {"plan": "education"}}]`. No real customer data. Removing a fixture that has a reviewed decision makes `check` inconclusive (exit 3). |
+| `fixtures` | One file or a list of files, merged (duplicate ids across files are inconclusive). Synthetic customers: `[{"id": "school-only", "traits": {"plan": "education"}}]`. No real customer data. Generate a starting set with `fixtures --out <file>`. Removing a fixture that has a reviewed decision makes `check` inconclusive (exit 3). |
 | `expectations` | Written only by `decide` from a human's answer. Commit it; CI enforces it. |
 | `flags` | Optional. Flag names to compare; each must exist in the snapshot or the run is inconclusive. Leave it out to compare **every** flag in the snapshot; `--flags a,b` narrows one run. |
 
@@ -43,4 +43,11 @@ different version pair, `check` asks for review again.
 - Every fixture is evaluated with `getIdentityFlags`; one extra row, `@environment`, is evaluated with `getEnvironmentFlags` (no identity). It can be decided like any fixture: `decide --fixture @environment ...`. Fixture ids can't start with `@`.
 - An SDK that throws is recorded as `ERROR` with its message. `ERROR -> ON` (old SDK threw, new one serves) is a normal move to review. An error on the **new** SDK fails `check` (status `error`) and `decide` refuses it.
 - If both refs pin the same SDK version, `replay` and `check` print `no_sdk_change` and exit `0`.
+
+## Generating fixtures
+`node who-moves.mjs fixtures --config who-moves.json --out who-moves/fixtures.generated.json [--snapshot F | --snapshot-ref REF] [--include-overrides] [--dry-run]`
+- Only segments that override at least one flag are used. Per segment: one identity per condition that satisfies only that condition (`<segment>.<trait>=<value>`), `<segment>.all` when it has more than one, and four samples for a percentage split. Plus `no-traits`.
+- Supported: `EQUAL`, `NOT_EQUAL`, `CONTAINS`, `NOT_CONTAINS`, `GREATER_THAN(_INCLUSIVE)`, `LESS_THAN(_INCLUSIVE)` (numbers and `:semver`), `IN`, `IS_SET`, `IS_NOT_SET`, `MODULO`, simple `REGEX`, and `$.identity.traits.X` paths. Anything else is reported under `coverage.gaps`, never guessed.
+- Identity-override identifiers are excluded unless `--include-overrides` (in a live capture they can be real customers).
+- Ids that already exist in your own fixture files are not generated again. Read the file before committing it: values come from your segment rules.
 
