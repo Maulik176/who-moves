@@ -464,3 +464,93 @@ test('fixtures: --out is required, ids you wrote win, duplicates across files ar
   assert.equal(dup.code, 3);
   assert.match(dup.json.reason, /duplicate fixture id: no-traits \(fixtures.json and gen.json\)/);
 });
+
+// ---- version sources: pnpm, yarn, npm workspaces, explicit versions, a local SDK checkout ----
+
+function makeLockApp({ base, head, appDir = '.', doc = canonical(), fixtures = FOUR, flags = ['editor_beta'] }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'who-moves-lock-'));
+  const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'ignore' });
+  git('init', '-q', '-b', 'main'); git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'test');
+  const write = (files) => { for (const [f, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); } };
+  write(base); git('add', '-A'); git('commit', '-q', '-m', 'base'); git('tag', 'pr-base');
+  write(head); git('add', '-A'); git('commit', '-q', '-m', 'head'); git('tag', 'pr-head');
+  const app = path.join(dir, appDir);
+  write({ [path.join(appDir, 'snapshot.json')]: JSON.stringify(doc), [path.join(appDir, 'fixtures.json')]: JSON.stringify(fixtures), [path.join(appDir, 'who-moves.json')]: JSON.stringify({ snapshot: 'snapshot.json', fixtures: 'fixtures.json', flags }) });
+  fs.cpSync(SDK_CACHE, path.join(app, '.who-moves/sdk'), { recursive: true });
+  return app;
+}
+const pnpm9 = (importers) => `lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n\nimporters:\n\n${importers}\npackages:\n\n  flagsmith-nodejs@8.1.1:\n    resolution: {integrity: sha512-abc}\n    engines: {node: '>=18'}\n`;
+const pnpmImporter = (key, v) => `  ${key}:\n    dependencies:\n      flagsmith-nodejs:\n        specifier: ^${v}\n        version: ${v}(peer@1.0.0)\n`;
+const versionsOf = (dir, extra = ['--base', 'pr-base', '--head', 'pr-head']) => {
+  const r = spawnSync(process.execPath, [TOOL, 'versions', '--config', path.join(dir, 'who-moves.json'), ...extra], { cwd: dir, encoding: 'utf8' });
+  return { code: r.status, json: JSON.parse(r.stdout) };
+};
+
+test('pnpm lockfile (v9, peer suffix) is auto-detected and replayed', () => {
+  const dir = makeLockApp({ base: { 'pnpm-lock.yaml': pnpm9(pnpmImporter('.', '8.1.0')) }, head: { 'pnpm-lock.yaml': pnpm9(pnpmImporter('.', '8.1.1')) } });
+  const v = versionsOf(dir);
+  assert.equal(v.code, 0, JSON.stringify(v.json));
+  assert.deepEqual([v.json.before.version, v.json.after.version, v.json.lockfile], ['8.1.0', '8.1.1', 'pnpm-lock.yaml']);
+  const r = run(dir, 'replay');
+  assert.deepEqual(r.json.changed.map((c) => c.fixture).sort(), ['school-only', 'waitlist-only']);
+});
+
+test('pnpm monorepo: the root lockfile is found and the app is its own importer', () => {
+  const lock = (v) => pnpm9(`  .:\n    devDependencies:\n      typescript:\n        specifier: ^5\n        version: 5.4.0\n\n${pnpmImporter('packages/app', v)}`);
+  const dir = makeLockApp({ appDir: 'packages/app', base: { 'pnpm-lock.yaml': lock('8.1.0') }, head: { 'pnpm-lock.yaml': lock('8.1.1') } });
+  const v = versionsOf(dir);
+  assert.deepEqual([v.json.before.version, v.json.after.version, v.json.lockfile], ['8.1.0', '8.1.1', 'pnpm-lock.yaml']);
+});
+
+test('pnpm 5.x lockfile without importers', () => {
+  const lock = (v) => `lockfileVersion: 5.4\n\nspecifiers:\n  flagsmith-nodejs: ^${v}\n\ndependencies:\n  flagsmith-nodejs: ${v}\n\npackages:\n\n  /flagsmith-nodejs/${v}:\n    resolution: {integrity: sha512-x}\n`;
+  const dir = makeLockApp({ base: { 'pnpm-lock.yaml': lock('8.1.0') }, head: { 'pnpm-lock.yaml': lock('8.1.1') } });
+  assert.deepEqual([versionsOf(dir).json.before.version, versionsOf(dir).json.after.version], ['8.1.0', '8.1.1']);
+});
+
+test('yarn classic and yarn berry lockfiles, matched through package.json ranges', () => {
+  const classic = (v) => `# yarn lockfile v1\n\n\nflagsmith-nodejs@^${v}:\n  version "${v}"\n  resolved "https://registry.yarnpkg.com/flagsmith-nodejs/-/flagsmith-nodejs-${v}.tgz"\n  dependencies:\n    semver "^7.0.0"\n\nsemver@^7.0.0:\n  version "7.6.0"\n`;
+  const berry = (v) => `__metadata:\n  version: 8\n  cacheKey: 10c0\n\n"flagsmith-nodejs@npm:^${v}":\n  version: ${v}\n  resolution: "flagsmith-nodejs@npm:${v}"\n`;
+  const manifest = (v) => JSON.stringify({ name: 'app', dependencies: { 'flagsmith-nodejs': `^${v}` } });
+  for (const lock of [classic, berry]) {
+    const dir = makeLockApp({ base: { 'yarn.lock': lock('8.1.0'), 'package.json': manifest('8.1.0') }, head: { 'yarn.lock': lock('8.1.1'), 'package.json': manifest('8.1.1') } });
+    const v = versionsOf(dir);
+    assert.deepEqual([v.json.before.version, v.json.after.version, v.json.lockfile], ['8.1.0', '8.1.1', 'yarn.lock']);
+  }
+});
+
+test('npm workspaces: the app package entry in the root package-lock.json', () => {
+  const lock = (v) => JSON.stringify({ lockfileVersion: 3, packages: { '': { workspaces: ['packages/*'] }, 'packages/app': { dependencies: { 'flagsmith-nodejs': v } }, 'node_modules/flagsmith-nodejs': { version: v }, 'node_modules/app': { resolved: 'packages/app', link: true } } });
+  const dir = makeLockApp({ appDir: 'packages/app', base: { 'package-lock.json': lock('8.1.0') }, head: { 'package-lock.json': lock('8.1.1') } });
+  assert.deepEqual([versionsOf(dir).json.before.version, versionsOf(dir).json.after.version], ['8.1.0', '8.1.1']);
+});
+
+test('explicit versions need no git refs: a what-if before anyone opens a PR', () => {
+  const dir = makeApp({ doc: canonical(), fixtures: FOUR, flags: ['editor_beta'] });
+  fs.rmSync(path.join(dir, '.git'), { recursive: true });
+  const r = spawnSync(process.execPath, [TOOL, 'replay', '--config', path.join(dir, 'who-moves.json'), '--before-sdk', '8.1.0', '--after-sdk', 'flagsmith-nodejs@8.1.1', '--offline'], { cwd: dir, encoding: 'utf8' });
+  const j = JSON.parse(r.stdout);
+  assert.equal(r.status, 0, r.stdout);
+  assert.equal(j.refs, 'flagsmith-nodejs@8.1.0 -> flagsmith-nodejs@8.1.1');
+  assert.deepEqual(j.changed.map((c) => c.fixture).sort(), ['school-only', 'waitlist-only']);
+  const bad = spawnSync(process.execPath, [TOOL, 'replay', '--config', path.join(dir, 'who-moves.json'), '--before-sdk', '^8.1.0', '--after-sdk', '8.1.1'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(bad.status, 1, 'ranges are refused');
+  const v = versionsOf(dir, ['--before-sdk', 'flagsmith-nodejs@8.1.2', '--after-sdk', '@flagsmith/nodejs@9.5.0']);
+  assert.match(v.json.summary, /flagsmith-nodejs 8\.1\.2 -> @flagsmith\/nodejs 9\.5\.0/);
+});
+
+test('a local SDK checkout (maintainers): labelled +local, and its review does not cover the published release', () => {
+  const dir = makeApp({ doc: canonical(), fixtures: FOUR, flags: ['editor_beta'] });
+  const local = path.join(SDK_CACHE, 'flagsmith-nodejs@8.1.1/node_modules/flagsmith-nodejs');
+  const r = run(dir, 'replay', ['--after-sdk', local]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.json.sdk, /8\.1\.0 -> 8\.1\.1\+local$/);
+  assert.deepEqual(r.json.changed.map((c) => c.fixture).sort(), ['school-only', 'waitlist-only']);
+  decideAll(dir, 'editor_beta', [['school-only', 'on'], ['waitlist-only', 'on']]);
+  assert.equal(run(dir, 'check', ['--after-sdk', local]).code, 0);
+  const published = run(dir, 'check');
+  assert.equal(published.code, 2);
+  assert.ok(published.json.failing.every((f) => f.status === 'stale_review'), published.out);
+  const notSdk = run(dir, 'replay', ['--after-sdk', path.join(ROOT, 'examples/editor-app')]);
+  assert.equal(notSdk.code, 3);
+});

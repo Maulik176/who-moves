@@ -33,7 +33,8 @@ release owner ──► decisions           accept school-only · hold waitlist-
 CI (no network, no credentials) ──► passed | review required | inconclusive
 ```
 
-- **Discovery via git:** versions come from both lockfiles (`git show <ref>:package-lock.json`), including npm aliases and lockfile v1–v3. Supports `flagsmith-nodejs` (≤ 8.x) and `@flagsmith/nodejs` (9.x+).
+- **Discovery via git:** versions come from the lockfile as committed at each ref (`git show <ref>:<lockfile>`): npm (v1–v3, aliases, workspaces), pnpm (5.x–9.x, monorepo importers) and yarn (classic and berry), found automatically from the app's folder up to the repo root. Supports `flagsmith-nodejs` (≤ 8.x) and `@flagsmith/nodejs` (9.x+), including a migration from one to the other.
+- **Or say which SDKs:** `--before-sdk` / `--after-sdk` take an exact version (`8.1.0`), `pkg@version` (`@flagsmith/nodejs@9.5.0`) or a path to a local SDK checkout. That answers "what would upgrading do?" before anyone opens a PR, and lets SDK maintainers replay a branch (`--after-sdk ../flagsmith-nodejs-client`, labelled `8.1.1+local.<commit>`) against real environment documents before a release. A review recorded against a local build doesn't cover the published version.
 - **One capture, two SDKs:** the Flagsmith CLI exports the environment document once; both pinned SDKs evaluate those same bytes through their public offline API (`offlineMode` + `LocalFileHandler`).
 - **Presence before value:** both SDKs return a default `enabled: false` for a flag that doesn't exist, which looks like a real "off". Who Moves? checks `allFlags()` first and reports `MISSING` as inconclusive, never as off.
 - **Fixtures from your rules:** `fixtures --out FILE` derives synthetic identities from each segment that overrides a flag (every supported operator, including semver, `IN`, `MODULO` and simple regexes), so the "only one condition is true" identities that expose rule-combination changes exist without anyone writing them. From the upgrade PR's snapshot it produces the same four shapes as the hand-written demo fixtures, and finds the same two moves.
@@ -162,7 +163,7 @@ One trial per arm; numbers will move between runs.
 - Self-hosted free plans allow **1 project per organisation**; the setup script can add a Staging environment to an existing disposable project.
 
 ## Limits
-- Node SDKs and npm lockfiles only. One snapshot per run. Text output lists at most 40 rows per section (and unchanged rows only for runs of up to 12 checks); `.who-moves/last-report.json` always has every row. Coverage is the fixtures you supply: it says "changed for 2 of 4 fixtures", never how many real customers.
+- Node SDKs only. One snapshot per run. Text output lists at most 40 rows per section (and unchanged rows only for runs of up to 12 checks); `.who-moves/last-report.json` always has every row. Coverage is the fixtures you supply: it says "changed for 2 of 4 fixtures", never how many real customers.
 - Compares flag presence, enabled and value; multivariate weights are compared through the value each fixture receives.
 - Corrections are the reviewer's job (a staging rule or app change). Who Moves? never edits Flagsmith.
 

@@ -23,11 +23,12 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { generateFixtures } from './generate.mjs';
+import { LOCKFILES, SUPPORTED, lockKind, sdkFromLockfile } from './lockfiles.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const SUPPORTED = ['flagsmith-nodejs', '@flagsmith/nodejs'];
 const EXIT = { ok: 0, usage: 1, review: 2, inconclusive: 3 };
 const ENV_ROW = '@environment'; // the environment-level evaluation (no identity); fixture ids can't start with @
 const LIST_LIMIT = 40; // text output lists at most this many rows per section; the evidence file has all of them
@@ -91,7 +92,7 @@ function loadConfig(file) {
   return {
     path: cfgPath,
     dir,
-    lockfile: cfg.lockfile || 'package-lock.json',
+    lockfile: cfg.lockfile || null, // null = auto-detect npm, pnpm or yarn at each ref
     snapshot: at(cfg.snapshot),
     fixtures: (Array.isArray(cfg.fixtures) ? cfg.fixtures : cfg.fixtures ? [cfg.fixtures] : []).map(at), // one or more files, merged
     expectations: at(cfg.expectations || 'who-moves/expectations.json'),
@@ -108,51 +109,100 @@ function git(args, cwd) {
   }
 }
 
-function resolveSdk(lockText, ref) {
-  let lock;
-  try {
-    lock = JSON.parse(lockText);
-  } catch {
-    throw new Inconclusive(`package-lock.json at ${ref} is not valid JSON`);
-  }
-  const found = [];
-  if (lock.packages) {
-    // lockfile v2/v3: direct deps are listed on the root package
-    const root = lock.packages[''] || {};
-    const direct = { ...(root.dependencies || {}), ...(root.devDependencies || {}), ...(root.optionalDependencies || {}) };
-    for (const dep of Object.keys(direct)) {
-      const entry = lock.packages[`node_modules/${dep}`];
-      if (!entry) continue;
-      const name = entry.name || dep; // npm aliases record the real package name
-      if (SUPPORTED.includes(name)) found.push({ dependency: dep, package: name, version: entry.version });
-    }
-  } else if (lock.dependencies) {
-    // lockfile v1
-    for (const [dep, entry] of Object.entries(lock.dependencies)) {
-      const m = /^npm:(.+)@([^@]+)$/.exec(entry.version || '');
-      const name = m ? m[1] : dep;
-      if (SUPPORTED.includes(name)) found.push({ dependency: dep, package: name, version: m ? m[2] : entry.version });
+// Where each side's SDK comes from: the lockfile at a git ref (default), an explicit pkg@version,
+// or a local checkout of the SDK (for SDK maintainers testing a branch before a release).
+function lockfileAt(cfg, ref, prefix) {
+  if (cfg.lockfile) return path.posix.normalize(path.posix.join(prefix, cfg.lockfile));
+  // Auto-detect: the config's directory first, then each parent up to the repo root (monorepos).
+  const parts = prefix.split('/').filter(Boolean);
+  for (let i = parts.length; i >= 0; i--) {
+    const dir = parts.slice(0, i).join('/');
+    for (const name of LOCKFILES) {
+      const candidate = dir ? `${dir}/${name}` : name;
+      try {
+        execFileSync('git', ['cat-file', '-e', `${ref}:${candidate}`], { cwd: cfg.dir, stdio: 'ignore' });
+        return candidate;
+      } catch {
+        /* not at this ref */
+      }
     }
   }
-  if (found.length === 0) throw new Inconclusive(`no Flagsmith Node SDK (${SUPPORTED.join(' or ')}) is a direct dependency at ${ref}`);
-  if (found.length > 1) throw new Inconclusive(`more than one Flagsmith Node SDK is a direct dependency at ${ref}; can't tell which one the app uses`, { found });
-  return found[0];
+  throw new Inconclusive(`no lockfile (${LOCKFILES.join(', ')}) found at ${ref}; set "lockfile" in the config or pass --before-sdk/--after-sdk`);
 }
 
-function versionsFor(cfg, base, head) {
-  if (!base || !head) throw new Usage('--base <ref> and --head <ref> are required (or set WHO_MOVES_BASE / WHO_MOVES_HEAD)');
-  const prefix = git(['rev-parse', '--show-prefix'], cfg.dir).trim();
-  const lockPath = path.posix.join(prefix, cfg.lockfile);
-  const sides = {};
-  for (const [side, ref] of [['before', base], ['after', head]]) {
-    const commit = git(['rev-parse', '--short=12', `${ref}^{commit}`], cfg.dir).trim();
-    const text = git(['show', `${commit}:${lockPath}`], cfg.dir);
-    sides[side] = { ref, commit, ...resolveSdk(text, ref) };
+function sideFromLockfile(cfg, ref) {
+  const prefix = git(['rev-parse', '--show-prefix'], cfg.dir).trim().replace(/\/$/, '');
+  const commit = git(['rev-parse', '--short=12', `${ref}^{commit}`], cfg.dir).trim();
+  const lockPath = lockfileAt(cfg, commit, prefix);
+  const kind = lockKind(lockPath);
+  if (!kind) throw new Inconclusive(`unsupported lockfile ${lockPath}: use ${LOCKFILES.join(', ')}`);
+  const text = git(['show', `${commit}:${lockPath}`], cfg.dir);
+  const importer = path.posix.relative(path.posix.dirname(lockPath) === '.' ? '' : path.posix.dirname(lockPath), prefix) || '.';
+  let found;
+  try {
+    const manifest = kind === 'yarn' ? git(['show', `${commit}:${prefix ? `${prefix}/` : ''}package.json`], cfg.dir) : null;
+    found = sdkFromLockfile(kind, text, { importer, manifest });
+  } catch (e) {
+    if (e instanceof Inconclusive) throw e;
+    throw new Inconclusive(`${lockPath} at ${ref} could not be read: ${e.message}`);
   }
-  if (sides.before.package !== sides.after.package)
-    throw new Inconclusive(`the SDK package itself changed (${sides.before.package} -> ${sides.after.package}); compare those separately`);
-  return { lockfile: lockPath, ...sides, changed: sides.before.version !== sides.after.version };
+  if (found.length === 0) throw new Inconclusive(`no Flagsmith Node SDK (${SUPPORTED.join(' or ')}) is a direct dependency at ${ref} (${lockPath})`);
+  if (found.length > 1) throw new Inconclusive(`more than one Flagsmith Node SDK is a direct dependency at ${ref}; can't tell which one the app uses`, { found });
+  return { source: 'lockfile', ref, commit, lockfile: lockPath, ...found[0], label: found[0].version };
 }
+
+const EXACT = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+function sideFromSpec(spec, otherPackage) {
+  const s = String(spec);
+  if (/^[./~]/.test(s) || (fs.existsSync(s) && fs.statSync(s).isDirectory())) {
+    const dir = path.resolve(s.replace(/^~(?=$|\/)/, process.env.HOME || '~'));
+    const pj = path.join(dir, 'package.json');
+    if (!fs.existsSync(pj)) throw new Inconclusive(`local SDK ${s}: no package.json`);
+    const meta = JSON.parse(fs.readFileSync(pj, 'utf8'));
+    if (!SUPPORTED.includes(meta.name)) throw new Inconclusive(`local SDK ${s} is ${meta.name}, not ${SUPPORTED.join(' or ')}`);
+    let rev = '';
+    try {
+      const out = (args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      // Only the SDK checkout's own commit counts, not a repo that happens to contain the directory.
+      if (fs.realpathSync(out(['rev-parse', '--show-toplevel'])) === fs.realpathSync(dir)) rev = out(['rev-parse', '--short=7', 'HEAD']);
+    } catch {
+      /* not a git checkout */
+    }
+    return { source: 'local', ref: s, commit: null, dependency: meta.name, package: meta.name, version: meta.version, path: dir, label: `${meta.version}+local${rev ? `.${rev}` : ''}` };
+  }
+  const at = s.lastIndexOf('@');
+  const pkg = at > 0 ? s.slice(0, at) : otherPackage || null;
+  const version = at > 0 ? s.slice(at + 1) : s;
+  if (!EXACT.test(version)) throw new Usage(`SDK spec ${s}: give an exact version (8.1.1), pkg@version (@flagsmith/nodejs@9.5.0) or a path to a local SDK checkout`);
+  const name = pkg || (Number(version.split('.')[0]) >= 9 ? '@flagsmith/nodejs' : 'flagsmith-nodejs');
+  if (!SUPPORTED.includes(name)) throw new Usage(`SDK spec ${s}: package must be ${SUPPORTED.join(' or ')}`);
+  return { source: 'explicit', ref: `${name}@${version}`, commit: null, dependency: name, package: name, version, label: version };
+}
+
+function versionsFor(cfg, opts) {
+  const base = opts.base || process.env.WHO_MOVES_BASE;
+  const head = opts.head || process.env.WHO_MOVES_HEAD;
+  const beforeSpec = opts['before-sdk'];
+  const afterSpec = opts['after-sdk'];
+  if ((!beforeSpec && !base) || (!afterSpec && !head))
+    throw new Usage('give --base <ref> and --head <ref> (or WHO_MOVES_BASE / WHO_MOVES_HEAD), or --before-sdk / --after-sdk');
+  const fromRef = (ref) => sideFromLockfile(cfg, ref);
+  let before = beforeSpec ? null : fromRef(base);
+  let after = afterSpec ? null : fromRef(head);
+  if (!before) before = sideFromSpec(beforeSpec, after && after.package);
+  if (!after) after = sideFromSpec(afterSpec, before.package);
+  const sdk_args = [...(beforeSpec ? ['--before-sdk', String(beforeSpec)] : []), ...(afterSpec ? ['--after-sdk', String(afterSpec)] : [])];
+  return {
+    lockfile: after.lockfile || before.lockfile || null,
+    before,
+    after,
+    sdk_args,
+    changed: before.package !== after.package || before.label !== after.label || (before.path || '') !== (after.path || ''),
+  };
+}
+
+const sideRef = (s) => (s.commit ? `${s.ref}(${s.commit})` : s.ref);
+const sdkLine = (sdk) => (sdk.before_package && sdk.before_package !== sdk.package ? `${sdk.before_package} ${sdk.before} -> ${sdk.package} ${sdk.after}` : `${sdk.package} ${sdk.before} -> ${sdk.after}`);
 
 function loadSnapshot(file, flags) {
   if (!file) throw new Inconclusive('no snapshot configured: set "snapshot" in the config or pass --snapshot');
@@ -221,6 +271,17 @@ function cleanEnv() {
   return env;
 }
 
+// The directory the evaluator requires for one side: a local checkout as-is, or a pinned install.
+function sdkEntry(cfg, side, offline) {
+  if (side.source !== 'local') return ensureSdk(cfg, side.package, side.version, offline);
+  try {
+    createRequire(import.meta.url).resolve(side.path);
+  } catch {
+    throw new Inconclusive(`local SDK ${side.ref} can't be loaded: build it first (npm ci && npm run build in that checkout)`);
+  }
+  return side.path;
+}
+
 function ensureSdk(cfg, pkg, version, offline) {
   const dir = sdkDir(cfg, pkg, version);
   const entry = path.join(dir, 'node_modules', pkg);
@@ -275,9 +336,7 @@ function resolveSnapshot(cfg, opts) {
 }
 
 function replayCore(cfg, opts) {
-  const base = opts.base || process.env.WHO_MOVES_BASE;
-  const head = opts.head || process.env.WHO_MOVES_HEAD;
-  const versions = versionsFor(cfg, base, head);
+  const versions = versionsFor(cfg, opts);
   // Same SDK on both sides: no evaluation can differ, so don't install or replay anything.
   if (!versions.changed) return { noChange: versions };
   const snapFile = resolveSnapshot(cfg, opts);
@@ -288,8 +347,8 @@ function replayCore(cfg, opts) {
   const flags = snapshot.selected;
   const fixtures = loadFixtures(cfg.fixtures);
   const offline = Boolean(opts.offline);
-  const before = evaluate(ensureSdk(cfg, versions.before.package, versions.before.version, offline), snapFile, fixtures.list, flags);
-  const after = evaluate(ensureSdk(cfg, versions.after.package, versions.after.version, offline), snapFile, fixtures.list, flags);
+  const before = evaluate(sdkEntry(cfg, versions.before, offline), snapFile, fixtures.list, flags);
+  const after = evaluate(sdkEntry(cfg, versions.after, offline), snapFile, fixtures.list, flags);
 
   // One row per fixture x flag, plus the environment-level row. Errors are observations:
   // `before`/`after` compare as {error: true}; the SDK's message is kept next to them.
@@ -315,8 +374,9 @@ function replayCore(cfg, opts) {
     tool: 'who-moves',
     created_at: new Date().toISOString(),
     mode: opts.snapshot ? 'snapshot (--snapshot)' : opts['snapshot-ref'] ? `snapshot (committed at ${opts['snapshot-ref']})` : 'snapshot (config)',
-    sdk: { package: versions.before.package, before: versions.before.version, after: versions.after.version, changed: versions.changed },
+    sdk: { package: versions.after.package, before_package: versions.before.package, before: versions.before.label, after: versions.after.label, changed: versions.changed, sources: [versions.before.source, versions.after.source] },
     refs: { base: versions.before.ref, base_commit: versions.before.commit, head: versions.after.ref, head_commit: versions.after.commit, lockfile: versions.lockfile },
+    sdk_args: versions.sdk_args,
     snapshot: { file: path.relative(cfg.dir, snapFile), sha256: snapshot.sha256 },
     fixtures: { count: fixtures.list.length, sha256: fixtures.sha256 },
     flags,
@@ -381,8 +441,9 @@ const replayCommand = (cfg, report) =>
   [
     `node ${path.relative(process.cwd(), path.join(HERE, 'who-moves.mjs')) || 'who-moves.mjs'} check`,
     `--config ${path.relative(process.cwd(), cfg.path)}`,
-    `--base ${report.refs.base}`,
-    `--head ${report.refs.head}`,
+    ...(report.refs.base_commit ? [`--base ${report.refs.base}`] : []),
+    ...(report.refs.head_commit ? [`--head ${report.refs.head}`] : []),
+    ...(report.sdk_args && report.sdk_args.length ? [report.sdk_args.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ')] : []),
     ...(report.snapshot_args.length ? [report.snapshot_args.join(' ')] : []),
     ...(report.flags_mode === 'cli' ? [`--flags ${report.flags.join(',')}`] : []),
   ].join(' ');
@@ -433,7 +494,7 @@ function evaluateExpectations(report, exp) {
     const valueOk = !('value' in e.expect) || JSON.stringify(e.expect.value) === JSON.stringify(obs.value ?? null);
     const met = obs.present && obs.enabled === wantEnabled && valueOk;
     const rc = e.reviewed_change;
-    const stale = r.changed && rc && (rc.before !== report.sdk.before || rc.after !== report.sdk.after);
+    const stale = r.changed && rc && (rc.before !== report.sdk.before || rc.after !== report.sdk.after || (rc.package && rc.package !== report.sdk.package));
     if (stale) results.push({ ...r, status: 'stale_review', expectation: e, why: `review covered ${rc.before} -> ${rc.after}, this run is ${report.sdk.before} -> ${report.sdk.after}` });
     else if (met) results.push({ ...r, status: 'met', expectation: e });
     else results.push({ ...r, status: 'unmet', expectation: e, why: `is ${show(obs)}, reviewer expects ${wantEnabled ? 'ON' : 'OFF'}${'value' in e.expect ? ` (${JSON.stringify(e.expect.value)})` : ''} (${e.decision})` });
@@ -445,18 +506,17 @@ function evaluateExpectations(report, exp) {
 
 function cmdVersions(opts) {
   const cfg = loadConfig(opts.config);
-  const v = versionsFor(cfg, opts.base || process.env.WHO_MOVES_BASE, opts.head || process.env.WHO_MOVES_HEAD);
-  const summary = v.changed
-    ? `${v.before.package} ${v.before.version} -> ${v.after.version} (${v.lockfile}, ${v.before.ref}..${v.after.ref})`
-    : `the Flagsmith SDK did not change: ${v.before.package} ${v.before.version} at both refs`;
+  const v = versionsFor(cfg, opts);
+  const line = sdkLine({ package: v.after.package, before_package: v.before.package, before: v.before.label, after: v.after.label });
+  const summary = v.changed ? `${line} (${sideRef(v.before)} -> ${sideRef(v.after)}${v.lockfile ? `, ${v.lockfile}` : ''})` : `the Flagsmith SDK did not change: ${v.before.package} ${v.before.label} at both ${sideRef(v.before)} and ${sideRef(v.after)}`;
   emit({ state: 'ok', summary, ...v }, EXIT.ok, summary);
 }
 
 function cmdPrepare(opts) {
   const cfg = loadConfig(opts.config);
-  const v = versionsFor(cfg, opts.base || process.env.WHO_MOVES_BASE, opts.head || process.env.WHO_MOVES_HEAD);
-  const installed = [v.before, v.after].map((s) => path.relative(cfg.dir, ensureSdk(cfg, s.package, s.version, false)));
-  emit({ state: 'ok', summary: `installed ${v.before.package} ${v.before.version} and ${v.after.version}`, installed }, EXIT.ok, `prepared ${installed.join(', ')}`);
+  const v = versionsFor(cfg, opts);
+  const installed = [v.before, v.after].map((s) => path.relative(cfg.dir, sdkEntry(cfg, s, false)) || '.');
+  emit({ state: 'ok', summary: `ready: ${v.before.package} ${v.before.label} and ${v.after.package} ${v.after.label}`, installed }, EXIT.ok, `prepared ${installed.join(', ')}`);
 }
 
 function cmdFixtures(opts) {
@@ -532,8 +592,8 @@ function cmdCapture(opts) {
 }
 
 function emitNoSdkChange(v) {
-  const summary = `nothing to check: ${v.before.package} is ${v.before.version} at both ${v.before.ref} (${v.before.commit}) and ${v.after.ref} (${v.after.commit})`;
-  emit({ state: 'no_sdk_change', summary, sdk: `${v.before.package} ${v.before.version}`, lockfile: v.lockfile }, EXIT.ok, summary);
+  const summary = `nothing to check: ${v.before.package} is ${v.before.label} at both ${sideRef(v.before)} and ${sideRef(v.after)}`;
+  emit({ state: 'no_sdk_change', summary, sdk: `${v.before.package} ${v.before.label}`, lockfile: v.lockfile }, EXIT.ok, summary);
 }
 
 function cmdReplay(opts) {
@@ -552,8 +612,8 @@ function cmdReplay(opts) {
   const payload = {
     state: changed.length || errors.length ? 'review_required' : 'no_change',
     summary,
-    sdk: `${report.sdk.package} ${report.sdk.before} -> ${report.sdk.after}`,
-    refs: `${report.refs.base}(${report.refs.base_commit}) -> ${report.refs.head}(${report.refs.head_commit})`,
+    sdk: sdkLine(report.sdk),
+    refs: `${sideRef({ ref: report.refs.base, commit: report.refs.base_commit })} -> ${sideRef({ ref: report.refs.head, commit: report.refs.head_commit })}`,
     snapshot: `${report.snapshot.file} sha256:${short(report.snapshot.sha256)}`,
     fixtures: report.fixtures.count,
     flags: report.flags.slice(0, 20),
@@ -624,7 +684,7 @@ function cmdCheck(opts) {
   const exp = loadExpectations(cfg.expectations);
   const results = evaluateExpectations(report, exp);
   const bad = results.filter((r) => FAILING.includes(r.status));
-  const header = `Who Moves? check · ${report.sdk.package} ${report.sdk.before} -> ${report.sdk.after} · snapshot ${short(report.snapshot.sha256)} · ${report.fixtures.count} fixtures + ${ENV_ROW} · ${flagsLabel(report)}`;
+  const header = `Who Moves? check · ${sdkLine(report.sdk)} · snapshot ${short(report.snapshot.sha256)} · ${report.fixtures.count} fixtures + ${ENV_ROW} · ${flagsLabel(report)}`;
 
   const lost = unevaluatedReviews(report, exp);
   if (lost.length) {
@@ -656,7 +716,7 @@ function cmdCheck(opts) {
   const payload = {
     state,
     summary,
-    sdk: `${report.sdk.package} ${report.sdk.before} -> ${report.sdk.after}`,
+    sdk: sdkLine(report.sdk),
     snapshot_sha256: short(report.snapshot.sha256),
     fixtures: report.fixtures.count,
     flags_total: report.flags.length,
