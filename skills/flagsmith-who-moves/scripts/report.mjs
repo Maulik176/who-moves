@@ -25,7 +25,7 @@ export function toMarkdown({ title, state, summary, sdkLine, rows, notes = [], r
   const table = (list) => [
     '| Fixture | Flag | Before | After | Status |',
     '|---|---|---|---|---|',
-    ...list.slice(0, MAX_ROWS).map((r) => `| ${cell(r.fixture)} | ${cell(r.flag)} | ${cell(r.before)} | ${cell(r.after)} | ${cell(STATUS[r.status] || r.status)}${r.why && !['control', 'unchanged'].includes(r.status) ? `: ${cell(r.why)}` : ''} |`),
+    ...list.slice(0, MAX_ROWS).map((r) => `| ${cell(r.fixture)} | ${cell(r.flag)} | ${cell(r.before)} | ${cell(r.after)} | ${cell(STATUS[r.status] || r.status)}${r.why && !['control', 'unchanged', 'unreviewed'].includes(r.status) ? `: ${cell(r.why)}` : ''} |`),
     ...(list.length > MAX_ROWS ? [`| … | ${list.length - MAX_ROWS} more rows in the evidence file | | | |`] : []),
   ];
   const out = [MARKER, `### ${ICON[state] || ''} ${title} · ${cell(sdkLine)} · ${state.replace(/_/g, ' ')}`.replace(/ +/g, ' '), '', summary, ''];
