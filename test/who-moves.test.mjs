@@ -265,3 +265,113 @@ test('the printed replay command reproduces the run (keeps --snapshot-ref)', () 
   const r = run(dir, 'check', ['--snapshot-ref', 'HEAD']);
   assert.match(r.json.replay, /--snapshot-ref HEAD$/);
 });
+
+// ---- v2: errors are observations, every flag by default, an environment-level row ----
+
+// A multivariate identity override whose variants carry no ids: flagsmith-nodejs 8.1.0 throws for every
+// evaluation of such a document (BigInt variant priority, fixed in 8.1.1 by Flagsmith/flagsmith-nodejs-client#279).
+const mvDoc = () => {
+  const mv = (green, red) => [
+    { percentage_allocation: green, multivariate_feature_option: { value: 'green' }, mv_fs_value_uuid: 'aaaaaaaa-0000-4000-8000-000000000001' },
+    { percentage_allocation: red, multivariate_feature_option: { value: 'red' }, mv_fs_value_uuid: 'aaaaaaaa-0000-4000-8000-000000000002' },
+  ];
+  const button = { ...fstate('checkout_button', 2, true, 'blue'), feature: { name: 'checkout_button', type: 'MULTIVARIATE', id: 2 }, multivariate_feature_state_values: mv(50, 50) };
+  const override = {
+    identifier: 'qa-tester', identity_uuid: '11111111-1111-4111-8111-111111111111', environment_api_key: 'synthetic',
+    identity_features: [{ feature: { id: 2, name: 'checkout_button', type: 'MULTIVARIATE' }, featurestate_uuid: '22222222-2222-4222-8222-222222222222', feature_state_value: 'blue', enabled: true, feature_segment: null, multivariate_feature_state_values: mv(0, 100) }],
+  };
+  return documentWith({ flags: [button], segments: [], identityOverrides: [override] });
+};
+const MV_FIXTURES = [{ id: 'qa-tester', traits: {} }, { id: 'u42', traits: { plan: 'free' } }];
+
+test('an old SDK that throws is a reviewable move (ERROR -> ON), not an inconclusive run', () => {
+  const dir = makeApp({ doc: mvDoc(), fixtures: MV_FIXTURES });
+  const r = run(dir, 'replay');
+  assert.equal(r.code, 0, r.out);
+  assert.equal(r.json.state, 'review_required');
+  assert.deepEqual(r.json.changed.map((c) => [c.fixture, c.before]), [['qa-tester', 'ERROR'], ['u42', 'ERROR'], ['@environment', 'ERROR']]);
+  assert.equal(r.json.changed[0].after, 'ON ("red")', 'the 100% override variant is served on 8.1.1');
+  assert.match(r.json.changed[0].before_error, /BigInt/, 'the SDK error keeps its cause');
+  assert.equal(run(dir, 'check').code, 2, 'unreviewed until someone accepts it');
+  decideAll(dir, 'checkout_button', [['qa-tester', 'on'], ['u42', 'on'], ['@environment', 'on']]);
+  const ok = run(dir, 'check');
+  assert.equal(ok.code, 0, ok.out);
+  assert.equal(ok.json.counts.met, 3);
+});
+
+test('an error on the new SDK always fails and cannot be accepted (downgrade 8.1.1 -> 8.1.0)', () => {
+  const dir = makeApp({ doc: mvDoc(), fixtures: MV_FIXTURES, lockBase: LOCK_811, lockHead: LOCK_810 });
+  const r = run(dir, 'replay');
+  assert.equal(r.json.state, 'review_required');
+  assert.equal(r.json.counts.errors, 3);
+  assert.match(r.json.summary, /flagsmith-nodejs 8\.1\.0 throws for qa-tester, u42 and @environment/);
+  const c = run(dir, 'check');
+  assert.equal(c.code, 2);
+  assert.ok(c.json.failing.every((f) => f.status === 'error'), c.out);
+  const d = spawnSync(process.execPath, [TOOL, 'decide', '--config', path.join(dir, 'who-moves.json'), '--fixture', 'u42', '--flag', 'checkout_button', '--expect', 'on', '--reason', 'ship it'], { encoding: 'utf8' });
+  assert.equal(d.status, 1, 'decide refuses');
+  assert.match(JSON.parse(d.stdout).error, /can't be accepted or held/);
+});
+
+test('every flag in the snapshot is evaluated when the config names none; --flags narrows', () => {
+  const doc = documentWith({
+    flags: [fstate('pricing_v2', 7, false, null), fstate('dark_checkout', 8, false, null)],
+    segments: [segment('emerging_markets', 4, nested(cond('country', 'IN'), cond('country', 'BR')), [fstate('pricing_v2', 7, true, null)])],
+  });
+  const dir = makeApp({ doc, fixtures: [{ id: 'mumbai', traits: { country: 'IN' } }, { id: 'berlin', traits: { country: 'DE' } }] });
+  const all = run(dir, 'replay');
+  assert.equal(all.json.flags_mode, 'all');
+  assert.deepEqual(all.json.flags, ['dark_checkout', 'pricing_v2']);
+  assert.equal(all.json.counts.checks, 6, '2 fixtures + @environment, x 2 flags');
+  const one = run(dir, 'replay', ['--flags', 'pricing_v2']);
+  assert.deepEqual(one.json.flags, ['pricing_v2']);
+  assert.equal(run(dir, 'replay', ['--flags', 'nope']).code, 3);
+});
+
+test('the environment-level row is checked like any fixture', () => {
+  const doc = canonical();
+  doc.feature_states[0].enabled = true; // environment default ON
+  const dir = makeApp({ doc, fixtures: FOUR, flags: ['editor_beta'] });
+  const r = run(dir, 'replay');
+  assert.equal(r.json.counts.checks, 5);
+  assert.ok(!r.json.changed.some((c) => c.fixture === '@environment'), 'an environment default does not depend on segment rules');
+  const rep = JSON.parse(fs.readFileSync(path.join(dir, '.who-moves/last-report.json'), 'utf8'));
+  assert.deepEqual(rep.rows.find((x) => x.fixture === '@environment').after, { present: true, enabled: true, value: 'offline-value' });
+});
+
+test('same SDK version at both refs: nothing to check, exit 0, nothing installed', () => {
+  const dir = makeApp({ doc: canonical(), fixtures: FOUR, flags: ['editor_beta'], lockBase: LOCK_811, lockHead: LOCK_811 });
+  fs.rmSync(path.join(dir, '.who-moves/sdk'), { recursive: true });
+  for (const cmd of ['replay', 'check']) {
+    const r = run(dir, cmd);
+    assert.equal(r.code, 0, r.out);
+    assert.equal(r.json.state, 'no_sdk_change');
+    assert.match(r.json.summary, /flagsmith-nodejs is 8\.1\.1 at both/);
+  }
+  assert.ok(!fs.existsSync(path.join(dir, '.who-moves/sdk')));
+});
+
+test('fixture ids starting with @ are reserved', () => {
+  const r = run(makeApp({ doc: canonical(), fixtures: [{ id: '@environment', traits: {} }], flags: ['editor_beta'] }), 'check');
+  assert.equal(r.code, 3);
+  assert.match(r.json.reason, /reserved/);
+});
+
+test('output stays small on a large environment: 60 flags, every row in the evidence file', () => {
+  const flags = Array.from({ length: 60 }, (_, i) => ({
+    ...fstate(`flag_${String(i).padStart(2, '0')}`, 100 + i, i % 2 === 0, null),
+    featurestate_uuid: `00000000-0000-4000-8000-${String(100 + i).padStart(12, '0')}`,
+  }));
+  const dir = makeApp({ doc: documentWith({ flags, segments: [] }), fixtures: FOUR });
+  const text = run(dir, 'replay', ['--format', 'text']).out.trim().split('\n');
+  assert.ok(text.length <= 5, `text output has ${text.length} lines`);
+  assert.match(text.at(-1), /60 other flags: no differences observed/);
+  const json = run(dir, 'replay');
+  assert.equal(json.json.flags.length, 20);
+  assert.equal(json.json.flags_total, 60);
+  assert.ok(json.out.length < 4000, `JSON output is ${json.out.length} bytes`);
+  const rep = JSON.parse(fs.readFileSync(path.join(dir, '.who-moves/last-report.json'), 'utf8'));
+  assert.equal(rep.rows.length, 300);
+  const check = run(dir, 'check', ['--format', 'text']).out.trim().split('\n');
+  assert.ok(check.length <= 5, `check output has ${check.length} lines`);
+});

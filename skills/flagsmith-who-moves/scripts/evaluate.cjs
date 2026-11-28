@@ -1,11 +1,14 @@
 'use strict';
 // Offline evaluator: loads ONE pinned Flagsmith Node SDK, reads ONE environment document from disk,
-// and evaluates the selected flags for each synthetic identity through the SDK's public API.
+// and evaluates the selected flags through the SDK's public API: once per synthetic identity
+// (getIdentityFlags) and once for the environment itself (getEnvironmentFlags, row id = envRow).
 //
-// Input (stdin, JSON): { sdkEntry, snapshot, fixtures: [{id, traits}], flags: [name] }
-// Output (stdout, JSON): { sdkVersion, observations: {fixtureId: {flag: {present, enabled, value, reason} | {error}}}, networkAttempts }
+// Input (stdin, JSON): { sdkEntry, snapshot, fixtures: [{id, traits}], flags: [name], envRow }
+// Output (stdout, JSON): { sdkVersion, observations: {rowId: {flag: {present, enabled, value, reason} | {error}}}, networkAttempts }
 //
-// Any network access is blocked and counted: replay must never reach Flagsmith or the internet.
+// An SDK that throws is an observation, not a crash of this tool: the error (and its cause) is
+// recorded for every selected flag of that row. Any network access is blocked and counted:
+// replay must never reach Flagsmith or the internet.
 
 const net = require('node:net');
 const dns = require('node:dns');
@@ -53,24 +56,42 @@ function readStdin() {
     offlineHandler: new LocalFileHandler(input.snapshot),
   });
 
+  // Presence first: getFlag() on a missing flag returns a default (enabled=false) that would
+  // look like a real "off". allFlags() only lists flags that exist in the document.
+  const rowFrom = (flags) => {
+    const all = flags.allFlags();
+    const row = {};
+    for (const name of input.flags) {
+      const f = all.find((x) => x.featureName === name);
+      row[name] = f
+        ? { present: true, enabled: Boolean(f.enabled), value: f.value === undefined ? null : f.value, reason: f.reason || null }
+        : { present: false };
+    }
+    return row;
+  };
+  const errorRow = (err) => {
+    const msg = String((err && err.message) || err);
+    const cause = err && err.cause ? String(err.cause.message || err.cause) : '';
+    const text = (cause && !msg.includes(cause) ? `${msg} (cause: ${cause})` : msg).slice(0, 300);
+    const row = {};
+    for (const name of input.flags) row[name] = { error: text };
+    return row;
+  };
+
   const observations = {};
   for (const fixture of input.fixtures) {
-    const row = {};
     try {
-      const flags = await sdk.getIdentityFlags(fixture.id, fixture.traits || {});
-      // Presence first: getFlag() on a missing flag returns a default (enabled=false) that would
-      // look like a real "off". allFlags() only lists flags that exist in the document.
-      const all = flags.allFlags();
-      for (const name of input.flags) {
-        const f = all.find((x) => x.featureName === name);
-        row[name] = f
-          ? { present: true, enabled: Boolean(f.enabled), value: f.value === undefined ? null : f.value, reason: f.reason || null }
-          : { present: false };
-      }
+      observations[fixture.id] = rowFrom(await sdk.getIdentityFlags(fixture.id, fixture.traits || {}));
     } catch (err) {
-      for (const name of input.flags) row[name] = { error: String((err && err.message) || err).slice(0, 300) };
+      observations[fixture.id] = errorRow(err);
     }
-    observations[fixture.id] = row;
+  }
+  if (input.envRow) {
+    try {
+      observations[input.envRow] = rowFrom(await sdk.getEnvironmentFlags());
+    } catch (err) {
+      observations[input.envRow] = errorRow(err);
+    }
   }
   try {
     if (typeof sdk.close === 'function') await sdk.close();
