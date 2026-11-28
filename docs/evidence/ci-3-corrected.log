@@ -1,4 +1,4 @@
-who-moves CI · config examples/editor-app/who-moves.json · base example-base (3b6d7055d54a) · head HEAD (d9722ee39a94)
+who-moves CI · config examples/editor-app/who-moves.json · base example-base (3c593533af1a) · head cfca78f (cfca78ff7fdb)
 prepared .who-moves/sdk/flagsmith-nodejs@8.1.0/node_modules/flagsmith-nodejs, .who-moves/sdk/flagsmith-nodejs@8.1.1/node_modules/flagsmith-nodejs
 Who Moves? check · flagsmith-nodejs 8.1.0 -> 8.1.1 · snapshot 47a4697fc03f · 4 fixtures
   ok   school-only      editor_beta    ON ("segment_override") -> ON ("segment_override")  (accepted)
@@ -6,5 +6,5 @@ Who Moves? check · flagsmith-nodejs 8.1.0 -> 8.1.1 · snapshot 47a4697fc03f · 
   ok   both             editor_beta    ON ("segment_override") -> ON ("segment_override")  (control)
   ok   neither          editor_beta    OFF ("offline-value") -> OFF ("offline-value")  (control)
 RESULT: passed: all 4 fixture x flag checks match reviewed expectations (4 reviewed, 0 unchanged controls) on flagsmith-nodejs 8.1.1
-replay: node skills/flagsmith-who-moves/scripts/who-moves.mjs check --config examples/editor-app/who-moves.json --base 3b6d7055d54a --head d9722ee39a94
+replay: node skills/flagsmith-who-moves/scripts/who-moves.mjs check --config examples/editor-app/who-moves.json --base 3c593533af1a --head cfca78ff7fdb
 CI: PASSED

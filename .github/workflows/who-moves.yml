@@ -18,7 +18,7 @@ jobs:
       - name: Who Moves? check (editor-app)
         run: ./ci/check.sh examples/editor-app/who-moves.json
         env:
-          WHO_MOVES_BASE: ${{ github.event.pull_request.base.sha || 'example-base' }}
+          WHO_MOVES_BASE: example-base   # the example app's SDK bump; every PR must keep its decision green
           WHO_MOVES_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
       # the tool's own tests, also with no network
       - name: Test suite (offline)

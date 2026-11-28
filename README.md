@@ -63,7 +63,7 @@ node skills/flagsmith-who-moves/scripts/who-moves.mjs replay --config examples/e
 ```
 `--snapshot-ref example-head` replays the synthetic staging snapshot **as committed in the upgrade PR** (`examples/editor-app/flagsmith/staging.json`), before the later correction. Expected output (verified from a fresh clone with an empty environment, exit 0):
 ```
-Who Moves? flagsmith-nodejs 8.1.0 -> 8.1.1 · example-base(3b6d7055d54a) -> example-head(77abe840497b)
+Who Moves? flagsmith-nodejs 8.1.0 -> 8.1.1 · example-base(3c593533af1a) -> example-head(0d6abaa850f1)
 snapshot .who-moves/snapshot-at-ref.json sha256:d233a53e7451 · 4 fixtures · flags: editor_beta
   MOVED     school-only      editor_beta    OFF ("offline-value") -> ON ("segment_override")
   MOVED     waitlist-only    editor_beta    OFF ("offline-value") -> ON ("segment_override")
@@ -115,7 +115,7 @@ Verified on self-hosted Flagsmith 2.290.0: the live export reproduces the same 4
 
 **Both agents completed the release review. In one paired Opus 5.5 run, Who Moves? used 416,646 total tokens versus 854,394 without the skill, about 51% fewer.**
 
-Fresh Claude Code sessions, same repo, same SDK bump, same snapshot and fixtures, same prompt and reviewer reply; the skill installed only in one arm (skill as of commit `b195a99`). Details, method and receipts: [docs/BENCHMARK.md](docs/BENCHMARK.md).
+Fresh Claude Code sessions, same repo, same SDK bump, same snapshot and fixtures, same prompt and reviewer reply; the skill installed only in one arm (skill as of commit `a4c6e89`). Details, method and receipts: [docs/BENCHMARK.md](docs/BENCHMARK.md).
 
 | | Without the skill | With Who Moves? |
 |---|---|---|

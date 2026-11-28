@@ -187,7 +187,7 @@ test('A5: the evaluator blocks network access and reports the attempt', () => {
   assert.deepEqual(out.networkAttempts, ['fetch', 'https.get']);
 });
 
-// ---- Coverage must not disappear silently (false-pass regression, found in review of 0799bd4) ----
+// ---- Coverage must not disappear silently (false-pass regression, found in review of a0e1fb1) ----
 
 const decideAll = (dir, flag, answers) => {
   for (const [fixture, expect] of answers) {
