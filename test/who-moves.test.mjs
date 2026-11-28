@@ -619,3 +619,15 @@ test('large runs keep the PR comment bounded', () => {
   assert.match(text, /100 more rows in the evidence file/);
   assert.ok(text.length < 12000, `comment is ${text.length} chars`);
 });
+
+test('an app or SDK that is new in the PR has nothing to compare: sdk_added, exit 0', () => {
+  const noSdk = JSON.stringify({ lockfileVersion: 3, packages: { '': { dependencies: {} } } });
+  const dir = makeApp({ doc: canonical(), fixtures: FOUR, flags: ['editor_beta'], lockBase: noSdk });
+  for (const cmd of ['versions', 'replay', 'check']) {
+    const r = cmd === 'versions' ? versionsOf(dir) : run(dir, cmd);
+    assert.equal(r.code, 0, JSON.stringify(r.json));
+    assert.equal(r.json.state, 'sdk_added');
+  }
+  const lockfileless = makeLockApp({ base: { 'README.md': 'no app yet' }, head: { 'package-lock.json': LOCK_811 } });
+  assert.equal(run(lockfileless, 'check').json.state, 'sdk_added');
+});

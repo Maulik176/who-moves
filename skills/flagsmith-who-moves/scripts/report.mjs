@@ -4,7 +4,7 @@
 export const MARKER = '<!-- who-moves-report -->';
 const MAX_ROWS = 50;
 
-const ICON = { passed: '✅', no_change: '✅', no_sdk_change: '✅', review_required: '❌', inconclusive: '⚠️' };
+const ICON = { passed: '✅', no_change: '✅', no_sdk_change: '✅', sdk_added: '✅', review_required: '❌', inconclusive: '⚠️' };
 const STATUS = {
   met: '✅ matches the decision',
   control: 'unchanged',

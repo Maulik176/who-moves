@@ -188,8 +188,17 @@ function versionsFor(cfg, opts) {
   if ((!beforeSpec && !base) || (!afterSpec && !head))
     throw new Usage('give --base <ref> and --head <ref> (or WHO_MOVES_BASE / WHO_MOVES_HEAD), or --before-sdk / --after-sdk');
   const fromRef = (ref) => sideFromLockfile(cfg, ref);
-  let before = beforeSpec ? null : fromRef(base);
   let after = afterSpec ? null : fromRef(head);
+  let before = null;
+  if (!beforeSpec) {
+    try {
+      before = fromRef(base);
+    } catch (e) {
+      // The app (or its Flagsmith SDK) is new in this change: there is no "before" to compare with.
+      if (e instanceof Inconclusive && after && /^no (lockfile|Flagsmith Node SDK)/.test(e.message)) return { added: true, after, base, reason: e.message, lockfile: after.lockfile };
+      throw e;
+    }
+  }
   if (!before) before = sideFromSpec(beforeSpec, after && after.package);
   if (!after) after = sideFromSpec(afterSpec, before.package);
   const sdk_args = [...(beforeSpec ? ['--before-sdk', String(beforeSpec)] : []), ...(afterSpec ? ['--after-sdk', String(afterSpec)] : [])];
@@ -338,6 +347,7 @@ function resolveSnapshot(cfg, opts) {
 
 function replayCore(cfg, opts) {
   const versions = versionsFor(cfg, opts);
+  if (versions.added) return { added: versions };
   // Same SDK on both sides: no evaluation can differ, so don't install or replay anything.
   if (!versions.changed) return { noChange: versions };
   const snapFile = resolveSnapshot(cfg, opts);
@@ -514,6 +524,7 @@ function evaluateExpectations(report, exp) {
 function cmdVersions(opts) {
   const cfg = loadConfig(opts.config);
   const v = versionsFor(cfg, opts);
+  if (v.added) return sdkAdded(opts, v);
   const line = sdkLine({ package: v.after.package, before_package: v.before.package, before: v.before.label, after: v.after.label });
   const summary = v.changed ? `${line} (${sideRef(v.before)} -> ${sideRef(v.after)}${v.lockfile ? `, ${v.lockfile}` : ''})` : `the Flagsmith SDK did not change: ${v.before.package} ${v.before.label} at both ${sideRef(v.before)} and ${sideRef(v.after)}`;
   emit({ state: 'ok', summary, ...v }, EXIT.ok, summary);
@@ -522,6 +533,7 @@ function cmdVersions(opts) {
 function cmdPrepare(opts) {
   const cfg = loadConfig(opts.config);
   const v = versionsFor(cfg, opts);
+  if (v.added) return sdkAdded(opts, v);
   const installed = [v.before, v.after].map((s) => path.relative(cfg.dir, sdkEntry(cfg, s, false)) || '.');
   emit({ state: 'ok', summary: `ready: ${v.before.package} ${v.before.label} and ${v.after.package} ${v.after.label}`, installed }, EXIT.ok, `prepared ${installed.join(', ')}`);
 }
@@ -613,6 +625,11 @@ function emitNoSdkChange(v) {
   const summary = `nothing to check: ${v.before.package} is ${v.before.label} at both ${sideRef(v.before)} and ${sideRef(v.after)}`;
   emit({ state: 'no_sdk_change', summary, sdk: `${v.before.package} ${v.before.label}`, lockfile: v.lockfile }, EXIT.ok, summary);
 }
+function sdkAdded(opts, v) {
+  const summary = `nothing to compare: ${v.after.package} ${v.after.label} at ${sideRef(v.after)} is new (base: ${v.reason})`;
+  writeReports(opts, { state: 'sdk_added', summary, sdk: `${v.after.package} ${v.after.label}`, rows: [] });
+  emit({ state: 'sdk_added', summary, sdk: `${v.after.package} ${v.after.label}`, lockfile: v.lockfile }, EXIT.ok, summary);
+}
 function noSdkChange(opts, v) {
   writeReports(opts, { state: 'no_sdk_change', summary: `nothing to check: ${v.before.package} is ${v.before.label} at both refs`, sdk: `${v.before.package} ${v.before.label}`, rows: [] });
   emitNoSdkChange(v);
@@ -621,6 +638,7 @@ function noSdkChange(opts, v) {
 function cmdReplay(opts) {
   const cfg = loadConfig(opts.config);
   const res = replayCore(cfg, opts);
+  if (res.added) return sdkAdded(opts, res.added);
   if (res.noChange) return noSdkChange(opts, res.noChange);
   const { report, reportPath } = res;
   fitColumns(report.rows);
@@ -708,6 +726,7 @@ const LABEL = { met: 'ok  ', control: 'ok  ', unmet: 'FAIL', unreviewed: 'FAIL',
 function cmdCheck(opts) {
   const cfg = loadConfig(opts.config);
   const res = replayCore(cfg, opts);
+  if (res.added) return sdkAdded(opts, res.added);
   if (res.noChange) return noSdkChange(opts, res.noChange);
   const { report, reportPath } = res;
   const evidence = path.relative(process.cwd(), reportPath);
