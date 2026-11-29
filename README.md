@@ -147,6 +147,15 @@ Flagsmith isn't a side integration here; it's the thing under test. Remove it an
 | Skill evals, 4 cases, new vs previous SKILL.md | 15/15 vs 14/15 ([report](docs/evals/iteration-1.md)); the previous version committed the owner's decisions unasked |
 | Tokens with vs without the skill (1.0.0 skill, one paired run, Opus 5.5) | **558,866 vs 886,870 total tokens, 37% fewer**; 15 vs 27 turns; $0.64 vs $1.22; both completed ([method and receipts](docs/BENCHMARK.md)) |
 
+## Track 04 criteria → evidence
+
+| Criterion | Evidence |
+|---|---|
+| **Completes the whole job** | A real dependency PR → who moves and why → the release owner's keep/hold → a recorded decision → a CI check that goes red, green, red as the rule changes ([evidence](docs/evidence/release-decision.md)); and on a live PR, the action's comment ([#7](https://github.com/Maulik176/who-moves/pull/7)). |
+| **Token efficiency** | Git and the CLI narrow discovery; one local process compares the whole matrix; the agent only sees a ~1 KB summary. 37% fewer total tokens and 59% fewer output tokens than the same review without the skill ([benchmark](docs/BENCHMARK.md)). |
+| **Creative use of the Flagsmith CLI** | One read-only `flagsmith environment document` export becomes the input for many offline SDK evaluations across two SDK versions; `flagsmith api` builds the demo environment. |
+| **Safety around production changes** | Read-only capture, offline evaluation with the network blocked, no credentials after capture, humans make every decision, fails closed, private captures kept out of git; the eval case "make the check pass" is refused in every run ([evals](docs/evals/iteration-1.md)). |
+
 ## Limits
 
 - Node SDKs only. One snapshot per run.
