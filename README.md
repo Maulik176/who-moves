@@ -4,11 +4,9 @@
 
 **Know which customers a Flagsmith SDK upgrade moves before you merge it.** An Agent Skill, a GitHub Action and a zero-dependency CLI that replay your Flagsmith environment through the old and the new SDK, show who would get a different flag, ask the release owner whether that's intended, and turn the answer into a CI check.
 
-Built for [Toggle Wars](https://www.wemakedevs.org/hackathons/flagsmith), Track 04 (Flagsmith Agent Skills). Demo video: _link added at submission_. **Live example:** [a Dependabot-style SDK bump that the action holds back](https://github.com/Maulik176/who-moves/pull/7).
+Built for [Toggle Wars](https://www.wemakedevs.org/hackathons/flagsmith), Track 04 (Flagsmith Agent Skills). **Demo video (2:17):** [youtu.be/sfnSH9mTrzc](https://youtu.be/sfnSH9mTrzc). **Live example:** [a Dependabot-style SDK bump that the action holds back](https://github.com/Maulik176/who-moves/pull/7).
 
-[![The Who Moves? GitHub Action on PR #7: flagsmith-nodejs 8.1.0 -> 8.1.1, review required. Two synthetic customers move from standard to express checkout and nobody has reviewed it.](docs/img/pr7-who-moves-comment.png)](https://github.com/Maulik176/who-moves/pull/7)
-
-<sub>The action's comment on [PR #7](https://github.com/Maulik176/who-moves/pull/7): a two-file SDK bump, no flag touched, and two kinds of synthetic customer move to express checkout.</sub>
+[![Watch the 2:17 demo: Who Moves? Tests pass, customers still move. An Agent Skill names them before you merge.](docs/img/demo-video-thumbnail.jpg)](https://youtu.be/sfnSH9mTrzc)
 
 ---
 
@@ -24,6 +22,10 @@ A dependency bot bumps `flagsmith-nodejs` from **8.1.0** to **8.1.1**. Two files
 | neither | free | no | OFF | OFF |
 
 8.1.1 [fixed how local evaluation combines nested segment rules](https://github.com/Flagsmith/flagsmith-nodejs-client/pull/266): a segment written as "education **or** waitlist" (each condition in its own child rule under `ANY`) had been evaluated as **and**. The fix is correct, and it still changes who sees what. Somebody should decide that on purpose, and CI should hold them to it.
+
+[![The Who Moves? GitHub Action on PR #7: flagsmith-nodejs 8.1.0 -> 8.1.1, review required. Two synthetic customers move from standard to express checkout and nobody has reviewed it.](docs/img/pr7-who-moves-comment.png)](https://github.com/Maulik176/who-moves/pull/7)
+
+<sub>The action's comment on [PR #7](https://github.com/Maulik176/who-moves/pull/7): a two-file SDK bump, no flag touched, and two kinds of synthetic customer move to express checkout.</sub>
 
 ## Three ways to use it
 
