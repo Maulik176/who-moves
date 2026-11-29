@@ -103,7 +103,7 @@ Fresh-clone results for all five: [docs/evidence/release-decision.md](docs/evide
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TD
   L["Lockfiles at base and head<br/>flagsmith-nodejs 8.1.0 → 8.1.1<br/>npm, pnpm or yarn"] --> R
   C["Flagsmith CLI<br/>flagsmith environment document<br/>read-only, captured once"] --> F["Synthetic customers<br/>one per segment condition,<br/>one meeting all, one with none"]
   C --> R
