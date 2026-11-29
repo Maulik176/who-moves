@@ -145,7 +145,7 @@ Flagsmith isn't a side integration here; it's the thing under test. Remove it an
 | CI on GitHub Actions | the isolated gate on the editor-app example and the action on `examples/checkout-app`, on every PR ([runs](https://github.com/Maulik176/who-moves/actions)) |
 | Release decision, five cases from a fresh clone | exits 2 / 2 / 0 / 2 / 3, CLI and offline CI agree ([evidence](docs/evidence/release-decision.md)) |
 | Skill evals, 4 cases, new vs previous SKILL.md | 15/15 vs 14/15 ([report](docs/evals/iteration-1.md)); the previous version committed the owner's decisions unasked |
-| Tokens with vs without the skill (v0.1 skill, one paired run) | 416,646 vs 854,394 total tokens, 51% fewer, both completed ([method](docs/BENCHMARK.md)) |
+| Tokens with vs without the skill (1.0.0 skill, one paired run, Opus 5.5) | **558,866 vs 886,870 total tokens, 37% fewer**; 15 vs 27 turns; $0.64 vs $1.22; both completed ([method and receipts](docs/BENCHMARK.md)) |
 
 ## Limits
 
