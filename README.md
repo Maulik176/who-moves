@@ -6,6 +6,10 @@
 
 Built for [Toggle Wars](https://www.wemakedevs.org/hackathons/flagsmith), Track 04 (Flagsmith Agent Skills). Demo video: _link added at submission_. **Live example:** [a Dependabot-style SDK bump that the action holds back](https://github.com/Maulik176/who-moves/pull/7).
 
+[![The Who Moves? GitHub Action on PR #7: flagsmith-nodejs 8.1.0 -> 8.1.1, review required. Two synthetic customers move from standard to express checkout and nobody has reviewed it.](docs/img/pr7-who-moves-comment.png)](https://github.com/Maulik176/who-moves/pull/7)
+
+<sub>The action's comment on [PR #7](https://github.com/Maulik176/who-moves/pull/7): a two-file SDK bump, no flag touched, and two kinds of synthetic customer move to express checkout.</sub>
+
 ---
 
 ## The problem in 30 seconds
@@ -98,14 +102,27 @@ Fresh-clone results for all five: [docs/evidence/release-decision.md](docs/evide
 
 ## How it works
 
-```
-git lockfiles ──► SDK versions        8.1.0 → 8.1.1   (git show base/head; npm, pnpm or yarn)
-flagsmith CLI ──► environment doc     read-only `flagsmith environment document`, captured once (or a committed synthetic one)
-segment rules ──► synthetic customers one per condition, one meeting all, one with no traits (`fixtures`)
-both SDKs     ──► offline replay      same bytes, same customers, network blocked, credentials stripped
-                  ──► who moved        "editor_beta changed for 2 of 4 synthetic customers"
-release owner ──► decisions           keep school-only · hold waitlist-only · keep both / neither
-CI            ──► passed | review required | inconclusive
+```mermaid
+flowchart LR
+  L["Lockfiles at base and head<br/>flagsmith-nodejs 8.1.0 → 8.1.1<br/>npm, pnpm or yarn"] --> R
+  C["Flagsmith CLI<br/>flagsmith environment document<br/>read-only, captured once"] --> F["Synthetic customers<br/>one per segment condition,<br/>one meeting all, one with none"]
+  C --> R
+  F --> R["Offline replay<br/>both SDKs, same document,<br/>network blocked, no credentials"]
+  R --> M{"Who moved?"}
+  M -- "nobody" --> P["CI passes<br/>exit 0"]
+  M -- "editor_beta: 2 of 4 customers" --> O["Release owner decides<br/>keep school-only<br/>hold waitlist-only"]
+  O --> K["check"]
+  K -- "delivered = decided" --> P
+  K -- "a move nobody decided" --> Q["Review required<br/>exit 2"]
+  K -- "reviewed customer or flag deleted" --> I["Inconclusive, never green<br/>exit 3"]
+  classDef pass fill:#1a7f37,stroke:#1a7f37,color:#ffffff
+  classDef fail fill:#cf222e,stroke:#cf222e,color:#ffffff
+  classDef warn fill:#9a6700,stroke:#9a6700,color:#ffffff
+  classDef human fill:#bf8700,stroke:#bf8700,color:#ffffff
+  class P pass
+  class Q fail
+  class I warn
+  class O human
 ```
 
 - **One capture, two SDKs.** Both pinned SDKs evaluate the same document through their public offline API (`offlineMode` + `LocalFileHandler`, `getIdentityFlags`, `getEnvironmentFlags`, `allFlags`).
