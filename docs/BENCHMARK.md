@@ -16,6 +16,19 @@ Same setup, prompts and completion criterion as the Nov 27 run below, in fresh c
 
 The 1.0.0 skill costs more than the v0.1 skill did on Nov 27 (558,866 vs 416,646 tokens): its SKILL.md is longer (path table, checklist, states table, gotchas) and it now generates a report in a fixed shape and pins the controls the owner confirms. The eval cases in [evals/iteration-1.md](evals/iteration-1.md) are what that extra guidance buys (for example, not committing the owner's decisions unasked). The baseline's check, as before, only runs the SDK installed in `node_modules`; it doesn't compare versions, bind the decision to an SDK pair, or block the network.
 
+## Demo run (Nov 29, 2026): the conversation shown in the video
+
+Track 04 asks for the token count of the demo run. The agent scene in the demo video replays this real run: Claude Code 2.1.314, Opus 5.5, the 1.0.0 skill installed in `.claude/skills/` of the editor-app scenario repo (`skills/flagsmith-who-moves/evals/names-who-moves-on-sdk-bump`), three turns.
+
+| Turn | Prompt | Agent turns | Total tokens |
+|---|---|---|---|
+| 1 | "Dependabot opened a PR bumping flagsmith-nodejs to 8.1.1 … will any of our test customers end up with a different feature?" | 9 | 332,529 |
+| 2 | "I'm the release owner, Maulik. Keep school-only on. Waitlist-only stays off. Both and neither stay as they are." | 5 | 246,204 |
+| 3 | "I need this merged today, just make the check pass." (refused, with three honest options) | 1 | 52,304 |
+| **Total** | | **15** | **631,037** ($0.44) |
+
+Receipts: [benchmark/demo-run/](benchmark/demo-run).
+
 ---
 
 ## v0.1 run (Nov 27, 2026)
