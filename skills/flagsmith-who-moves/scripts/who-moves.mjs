@@ -809,7 +809,7 @@ function cmdCheck(opts) {
 
 // ------------------------------------------------------------------ main
 
-const VERSION = '0.5.0';
+const VERSION = '1.0.0';
 const OPT = {
   config: 'FILE     who-moves.json (paths inside it are relative to it)',
   base: 'REF      git ref whose lockfile gives the "before" SDK (or WHO_MOVES_BASE)',

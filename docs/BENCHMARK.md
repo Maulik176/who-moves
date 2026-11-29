@@ -1,6 +1,26 @@
-# Token benchmark (Nov 27, 2026)
+# Token benchmark
 
-**Claim this supports:** Both agents completed the release review. In one paired Opus 5.5 run, Who Moves? used 416,646 total tokens versus 854,394 without the skill, about 51% fewer.
+## v1.0.0 run (Nov 29, 2026): the shipped skill
+
+**Claim:** Both agents completed the release review. With the 1.0.0 skill, Claude Code used **558,866 total tokens versus 886,870 without it (37% fewer)**, 15 agent turns instead of 27, 3,972 output tokens instead of 9,645, and $0.64 instead of $1.22. One paired run, Opus 5.5, Claude Code 2.1.314.
+
+Same setup, prompts and completion criterion as the Nov 27 run below, in fresh copies of both arms; the assisted arm has `skills/flagsmith-who-moves` from this release in `.claude/skills/` (the prompt doesn't name it). Receipts: [benchmark/v1/](benchmark/v1).
+
+| | Baseline (no skill) | Assisted (Who Moves? 1.0.0) |
+|---|---|---|
+| Completed the criterion | ✅ (wrote `test/editor_beta.regression.test.js`, fails on waitlist-only) | ✅ (`check` → review required: waitlist-only) |
+| Agent turns (turn 1 + turn 2) | 22 + 5 = **27** | 10 + 5 = **15** |
+| Output tokens | **9,645** | **3,972** (−59%) |
+| Total tokens processed | **886,870** | **558,866** (−37%) |
+| Cost reported by Claude Code | $1.22 | $0.64 (−48%) |
+
+The 1.0.0 skill costs more than the v0.1 skill did on Nov 27 (558,866 vs 416,646 tokens): its SKILL.md is longer (path table, checklist, states table, gotchas) and it now generates a report in a fixed shape and pins the controls the owner confirms. The eval cases in [evals/iteration-1.md](evals/iteration-1.md) are what that extra guidance buys (for example, not committing the owner's decisions unasked). The baseline's check, as before, only runs the SDK installed in `node_modules`; it doesn't compare versions, bind the decision to an SDK pair, or block the network.
+
+---
+
+## v0.1 run (Nov 27, 2026)
+
+**Claim this supported:** Both agents completed the release review. In one paired Opus 5.5 run, Who Moves? used 416,646 total tokens versus 854,394 without the skill, about 51% fewer.
 
 **Benchmarked skill:** `skills/flagsmith-who-moves` as of commit `a4c6e89` (copied into the assisted arm's `.claude/skills/`). Later changes (`--snapshot-ref`, the CI worktree, and the reviewed-coverage check in `bef9d74`) don't change the measured workflow: that run never removed a reviewed fixture or flag, and `SKILL.md` gained one rule line. The arms were not rerun.
 

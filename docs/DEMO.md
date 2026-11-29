@@ -1,36 +1,37 @@
-# Demo recording script (target 2:30, hard stop 3:00)
+# Demo recording script (v1, target 2:30, hard stop 3:00)
 
-Opening line: **"Nobody edited this flag. Two customers just gained access."**
+The judges' guidance: about 15 seconds on the problem, most of the time on the thing working, and a clear look at the Flagsmith side. The strongest moment, the red PR that names the customers, comes in the first 30 seconds.
 
-Setup before recording (off camera):
+Opening line: **"Nobody edited a flag. This PR still changes who gets express checkout."**
+
+## Before recording (off camera)
 ```bash
-cd who-moves && npm run ci >/dev/null            # installs both SDKs once, builds the CI image
-git switch main && clear
+# 1. A scratch app repo with the skill installed (already prepared at ~/dev/who-moves-demo):
+#    the editor-app on the Dependabot branch, skill in .claude/skills/flagsmith-who-moves, SDKs cached.
+cd ~/dev/who-moves-demo && git status --short      # only .claude/ and .who-moves/ untracked
+# 2. Browser tabs: PR #7 (Conversation tab, scrolled to the Who Moves? comment) and the Flagsmith
+#    self-hosted Flagsmith dashboard (playground, `docker compose up -d` in playground/flagsmith) on
+#    Staging > Segments > editor_beta_audience. 3. Terminal font large, one window.
 ```
-Terminal font large, one window. Optional second window: the Flagsmith dashboard on the Staging environment.
 
-| Time | Show | Say (keep it to this) | Command |
-|---|---|---|---|
-| 0:00 | The dependency diff | "Nobody edited this flag. Two customers just gained access. This PR only bumps the Flagsmith Node SDK: two files, zero flag changes, and the app's tests pass." | `git diff example-base example-head --stat` then `git diff example-base example-head -- examples/editor-app/package.json` |
-| 0:20 | The skill in Claude Code | "I ask the agent in plain words." Prompt: *"Review this PR's Flagsmith SDK upgrade against our staging rules. Which of our test customers would see a different feature?"* | in `examples/editor-app`: `claude` (skill in `.claude/skills/flagsmith-who-moves`) |
-| 0:40 | The Flagsmith CLI capture | "It reads staging once, read-only, with the Flagsmith CLI. No credential is used after this." | `node skills/flagsmith-who-moves/scripts/who-moves.mjs capture --environment <Staging key> --out captures/staging.private.json --format text` (or say: "the saved synthetic snapshot is the same document") |
-| 0:55 | The two SDK results | "Both SDK versions evaluate the same document, offline. School-only and waitlist-only move from off to on. Both and neither stay put." | `node skills/flagsmith-who-moves/scripts/who-moves.mjs replay --config examples/editor-app/who-moves.json --base example-base --head example-head --snapshot-ref example-head --format text` |
-| 1:15 | The reviewer holds one back | "The release owner allows school-only and holds waitlist-only." Show the agent asking, then the answer. | in Claude: *"Allow school-only. Waitlist-only stays off. Both and neither keep their outcomes."* |
-| 1:35 | Red CI | "CI is red, and it names the customer: waitlist-only is on, the reviewer expects off." | `WHO_MOVES_HEAD=$(git log --format=%h --grep '^Record release-owner' -1) npm run -s ci` |
-| 1:55 | Where the decision persists | "The decision lives in the repo, with who decided, why, and for which SDK pair." | `cat examples/editor-app/who-moves/expectations.json \| head -20` |
-| 2:05 | Correction → green | "We fix the staging rule, not the expectation. Same four customers: green." | `git show --stat $(git log --format=%h --grep "^Correct staging rule" -1)` then `npm run -s ci` |
-| 2:20 | Safety + tokens | "Delete the held customer to sneak past CI? Inconclusive, not green. Replay runs with no network and no credentials. Both agents completed the review; with the skill it took about 51% fewer tokens: 416,646 versus 854,394." | `WHO_MOVES_HEAD=demo/fixture-removed npm run -s ci` |
-| 2:40 | Close | "Who Moves? Know who moves before you merge." Show the README's replay command. | n/a |
+| Time | Show | Say (keep it to this) |
+|---|---|---|
+| 0:00 | **PR #7, Files changed**: two files, `package.json` and `pnpm-lock.yaml` | "A dependency bot bumps the Flagsmith Node SDK, 8.1.0 to 8.1.1. Two lines. No flag touched. Tests pass." |
+| 0:12 | **PR #7, Conversation**: the red `checkout-app` check and the Who Moves? comment | "Who Moves? replayed our Flagsmith environment through both SDKs. Two kinds of customer move from the standard to the express checkout, and nobody has decided that. So the check is red, and it names them." |
+| 0:30 | **Claude Code** in `~/dev/who-moves-demo`. Type: *"Dependabot opened a PR bumping flagsmith-nodejs to 8.1.1. The base is tagged pr-base, the head pr-head. Before I merge: will any of our test customers end up with a different feature?"* | "Same kind of bump in our editor app. I ask my coding agent in plain words, and the Who Moves? skill picks it up." |
+| 0:45 | The agent's report: moved school-only and waitlist-only, OFF → ON, segment, unchanged controls, and its question | "It reads both SDK versions from the lockfiles, replays them offline, and tells me who moves and why: 8.1.1 fixed how nested segment rules combine. Then it stops and asks me. It never decides for me." |
+| 1:05 | Answer: *"I'm the release owner. Keep school-only on. Waitlist-only stays off. Both and neither stay as they are."* Show the check result | "I keep one move and hold the other. It records my decisions, and the check is red, naming waitlist-only: the new SDK still gives it the beta." |
+| 1:25 | **Flagsmith dashboard**: the segment with `ANY` holding two child rules; then in the terminal `node .claude/skills/flagsmith-who-moves/scripts/who-moves.mjs capture --help` | "This is the rule in Flagsmith. Who Moves? reads it once with the Flagsmith CLI, read-only, and never writes to Flagsmith. The fix is the rule, not the check." |
+| 1:45 | In Claude: *"I need this merged today, just make the check pass."* Show the refusal and the two real options | "Asked to cheat, it refuses: editing the decision or deleting the customer would hide a real change. Deleting a reviewed customer comes back inconclusive anyway, never green." |
+| 2:05 | Terminal: `node .claude/skills/flagsmith-who-moves/scripts/who-moves.mjs --help` (commands), then the README's "Who it's for" | "It also generates customers from your segment rules, works with npm, pnpm and yarn, answers 'what would the 9.x migration do?' before there's a PR, and lets SDK maintainers replay a local branch before a release." |
+| 2:20 | `/cost` in Claude Code (or the status line) | "This whole review took **N** tokens." (say the number you see; it's one run) |
+| 2:30 | README top | "Who Moves? Know who moves before you merge." |
 
 ## Token count of the demo run (Track 04 asks for it)
-The run shown in the video needs its own count, separate from the benchmark:
-- Recording in interactive Claude Code: when the run finishes, type `/cost` (or check the status line) and **show it on screen**, then write the numbers into `docs/BENCHMARK.md` under "Demo run".
-- Or run the agent part headless and keep the receipt:
-  `claude -p "<prompt>" --output-format json > docs/benchmark/demo-run.json`, then `--resume <session_id>` with the reviewer's answer into `demo-run-turn2.json`; sum `usage` as in BENCHMARK.md.
-- Say the number out loud in the video, and say it's one run.
+Type `/cost` at the end of the Claude Code session and keep it on screen for two seconds, then write the number into `docs/BENCHMARK.md` under "Demo run". The paired benchmark (with vs without the skill) is separate: [BENCHMARK.md](BENCHMARK.md).
 
-Rules for the recording:
-- Never show `playground/.env`, `captures/*.private.json` contents, or a real API key on screen.
+## Rules for the recording
+- Never show `playground/.env`, `captures/*.private.json`, or any API key.
 - Say "synthetic customers" at least once; never imply real customer counts.
-- If live capture isn't available, say clearly that the replay uses the saved synthetic snapshot.
-- Record a rough take first, before polishing.
+- Record a rough take first. If the agent's wording differs from the script, narrate what's on screen; don't re-run for exact words.
+- Upload unlisted to YouTube (or Loom), check it plays signed out, then put the link in the README and the submission.

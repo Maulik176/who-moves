@@ -1,0 +1,22 @@
+[
+ {"query": "renovate just opened 'chore(deps): update dependency flagsmith-nodejs to v8.1.2' on our api repo. tests are green, but is it actually safe to merge or could it change which customers see what?", "should_trigger": true},
+ {"query": "We're migrating from flagsmith-nodejs to @flagsmith/nodejs 9.5 next sprint. Before I open the PR, can you check whether any of our segments would evaluate differently? The staging env document is in config/flagsmith/staging.json", "should_trigger": true},
+ {"query": "the who-moves check is failing on PR #412 (bump flagsmith sdk). what does it mean and how do I get it green", "should_trigger": true},
+ {"query": "dependabot bumped flagsmith-nodejs in packages/web/pnpm-lock.yaml. which of our test users get a different feature after this?", "should_trigger": true},
+ {"query": "I maintain the Flagsmith node client. I have a local branch that changes how rule types combine. Can you replay it against our environment documents and show who would be affected compared with 8.1.2?", "should_trigger": true},
+ {"query": "set up a CI gate so any PR that changes our flagsmith sdk version fails if customer flag outcomes change without someone signing off", "should_trigger": true},
+ {"query": "this PR is just a lockfile change, flagsmith 8.1.0 -> 8.1.1, but product wants to know if any customer gets the new editor because of it", "should_trigger": true},
+ {"query": "release owner here. after the flagsmith sdk upgrade I want school accounts to keep the beta but waitlist-only users to stay off. record that so CI enforces it", "should_trigger": true},
+ {"query": "is upgrading the flagsmith node sdk a breaking change for our targeting? we use nested segment rules with ANY and ALL", "should_trigger": true},
+ {"query": "can you check if bumping @flagsmith/nodejs from 9.3.0 to 9.5.0 changes any flag values for identities with overrides? we had trouble with multivariate overrides on an older version", "should_trigger": true},
+ {"query": "create a new feature flag called checkout_v2 in flagsmith and turn it on for 10% of users in production", "should_trigger": false},
+ {"query": "our flagsmith segment for enterprise customers isn't matching anyone, can you help me debug the rule? nothing about our sdk changed", "should_trigger": false},
+ {"query": "bump the stripe-node sdk to v15 in our api and fix any type errors that come up", "should_trigger": false},
+ {"query": "write a vitest unit test that mocks flagsmith's getIdentityFlags so our editor component test doesn't hit the network", "should_trigger": false},
+ {"query": "we're moving from LaunchDarkly to Flagsmith. map our LD flags and targeting rules to flagsmith features and segments", "should_trigger": false},
+ {"query": "dependabot opened a PR bumping lodash from 4.17.20 to 4.17.21, any breaking changes I should know about?", "should_trigger": false},
+ {"query": "set up the flagsmith MCP server in claude code so I can list and toggle flags from chat", "should_trigger": false},
+ {"query": "write the release notes for our app's v3.2, which ships the new express checkout behind a flag", "should_trigger": false},
+ {"query": "our flagsmith-nodejs client times out on startup in production, how do I configure the request timeout and retries?", "should_trigger": false},
+ {"query": "find feature flags in our codebase that have been 100% on for 90 days and remove the dead branches", "should_trigger": false}
+]
